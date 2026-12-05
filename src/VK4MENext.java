@@ -8,8 +8,6 @@ import javax.microedition.media.control.VideoControl;
 import java.io.*;
 import java.util.Hashtable;
 import java.util.Vector;
-import java.util.Timer;
-import java.util.TimerTask;
 
 public class VK4MENext extends MIDlet
         implements CommandListener, ItemCommandListener {
@@ -101,10 +99,7 @@ public class VK4MENext extends MIDlet
     private String newsNextFrom = "";
     private Form newsForm;
     private Vector feedPhotoImages = new Vector();
-    private Timer newsAutoTimer;
-    private TimerTask newsAutoTask;
     private boolean newsRequestInProgress = false;
-    private static final long NEWS_REFRESH_INTERVAL = 10000L;
     private PhotoViewerCanvas photoViewerCanvas;
     private Command photoNextCommand;
     private Command photoPreviousCommand;
@@ -2564,7 +2559,6 @@ public class VK4MENext extends MIDlet
                             newsForm.setCommandListener(VK4MENext.this);
                             display.setCurrent(newsForm);
                             newsRequestInProgress = false;
-                            startNewsAutoRefresh();
                         }
                     });
                 } catch (Exception e) {
@@ -2969,43 +2963,7 @@ public class VK4MENext extends MIDlet
         }
     }
 
-    private void startNewsAutoRefresh() {
-        if (newsAutoTimer != null) return;
-        newsAutoTimer = new Timer();
-        newsAutoTask = new TimerTask() {
-            public void run() {
-                Displayable current = display.getCurrent();
-                boolean feedScreen = current == newsForm ||
-                    (current == viewer && currentMethod != null && currentMethod.indexOf("newsfeed.get") == 0) ||
-                    current == downloadForm;
-                if (!feedScreen) {
-                    stopNewsAutoRefresh();
-                    return;
-                }
-                if (current == newsForm && !newsRequestInProgress) {
-                    display.callSerially(new Runnable() {
-                        public void run() {
-                            if (display.getCurrent() == newsForm && !newsRequestInProgress) {
-                                newsNextFrom = "";
-                                requestNews("newsfeed.get?filters=post&count=10&extended=1");
-                            }
-                        }
-                    });
-                }
-            }
-        };
-        newsAutoTimer.scheduleAtFixedRate(newsAutoTask, NEWS_REFRESH_INTERVAL, NEWS_REFRESH_INTERVAL);
-    }
-
-    private void stopNewsAutoRefresh() {
-        if (newsAutoTask != null) newsAutoTask.cancel();
-        if (newsAutoTimer != null) newsAutoTimer.cancel();
-        newsAutoTask = null;
-        newsAutoTimer = null;
-    }
-
     public void pauseApp() {
-        stopNewsAutoRefresh();
     }
 
     public void destroyApp(boolean unconditional) {
