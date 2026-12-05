@@ -20,6 +20,9 @@ public class VK4MENext extends MIDlet
     private TextField searchField;
     private Form searchForm;
     private List photoList;
+    private List userList;
+    private Vector userIds = new Vector();
+    private Command openUserCommand;
     private Vector photoUrls = new Vector();
     private Vector photoLabels = new Vector();
     private Command photoOpenCommand;
@@ -68,6 +71,7 @@ public class VK4MENext extends MIDlet
         submitCommand = new Command("Продолжить", Command.OK, 1);
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
+        openUserCommand = new Command("Профиль", Command.OK, 1);
 
         if (token.length() == 0) {
             showLogin();
@@ -198,6 +202,13 @@ public class VK4MENext extends MIDlet
             request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
             return;
         }
+        if (s == userList && c == openUserCommand) {
+            int selected = userList.getSelectedIndex();
+            if (selected >= 0 && selected < userIds.size()) {
+                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_100,city,status,bdate,online");
+            }
+            return;
+        }
         if (s == photoList && c == photoOpenCommand) {
             int selected = photoList.getSelectedIndex();
             if (selected >= 0 && selected < photoUrls.size()) {
@@ -209,11 +220,41 @@ public class VK4MENext extends MIDlet
             request(currentMethod);
             return;
         }
-        if (c == backCommand) {
-            showMenu();
+        if (c == backCommand || c.getCommandType() == Command.BACK) {
+            if (s == photoList || s == userList || s == peerForm || s == sendForm || s == searchForm) {
+                showMenu();
+            } else {
+                showMenu();
+            }
         }
     }
 
+    private void showUserSearchResults(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) { showText(VKFormatter.format("users.search", json)); return; }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            userIds.removeAllElements();
+            userList = new List("Результаты поиска", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable user = VKJson.asObject(items.elementAt(i));
+                String id = VKJson.getString(user, "id");
+                if (id.length() == 0) continue;
+                String name = VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
+                String city = VKJson.getString(VKJson.getObject(user, "city"), "title");
+                if (city.length() > 0) name += " (" + city + ")";
+                userIds.addElement(id);
+                userList.append(name + " [id" + id + "]", null);
+            }
+            if (userIds.size() == 0) { showText("Ничего не найдено."); return; }
+            userList.setSelectCommand(openUserCommand);
+            userList.addCommand(new Command("Назад", Command.BACK, 2));
+            userList.setCommandListener(this);
+            display.setCurrent(userList);
+        } catch (Exception e) { showText("Ошибка поиска: " + e.toString()); }
+    }
     private void showSearchForm() {
         searchForm = new Form("Поиск VK");
         searchForm.append("Имя или фамилия пользователя:");
@@ -438,7 +479,11 @@ public class VK4MENext extends MIDlet
 
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText(VKFormatter.format(method, result));
+                            if (method.indexOf("users.search") == 0) {
+                                showUserSearchResults(result);
+                            } else {
+                                showText(VKFormatter.format(method, result));
+                            }
                         }
                     });
 
