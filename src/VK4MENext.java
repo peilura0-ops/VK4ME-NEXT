@@ -58,6 +58,7 @@ public class VK4MENext extends MIDlet implements CommandListener {
         home.addCommand(exitCommand);
         home.setCommandListener(this);
         display.setCurrent(home);
+        openItem(0);
     }
 
     public void commandAction(Command c, Displayable s) {
@@ -75,6 +76,11 @@ public class VK4MENext extends MIDlet implements CommandListener {
         }
         if (s == home && c == drawerCommand) {
             home.toggleDrawer();
+            return;
+        }
+        if (s == viewer && c == drawerCommand) {
+            display.setCurrent(home);
+            home.openDrawer();
             return;
         }
         if (s == musicForm) {
@@ -183,7 +189,8 @@ public class VK4MENext extends MIDlet implements CommandListener {
     }
 
     private void showText(String text) {
-        viewer = new TextBox("VK4ME NEXT", text, 12000, TextField.ANY);
+        viewer = new TextBox("Новости", text, 12000, TextField.ANY);
+        viewer.addCommand(drawerCommand);
         viewer.addCommand(backCommand);
         viewer.addCommand(exitCommand);
         viewer.setCommandListener(this);
@@ -240,6 +247,7 @@ public class VK4MENext extends MIDlet implements CommandListener {
         MenuCanvas() { setTitle("VK4ME NEXT"); }
 
         void toggleDrawer() { drawer = !drawer; repaint(); }
+        void openDrawer() { drawer = true; repaint(); }
         protected void paint(Graphics g) {
             int w = getWidth(), h = getHeight();
             g.setColor(245, 247, 250); g.fillRect(0, 0, w, h);
