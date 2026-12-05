@@ -216,7 +216,7 @@ public class VK4MENext extends MIDlet
     private void showSettings() {
         Form settings = new Form("Настройки");
         settings.append("Токен хранится локально в памяти приложения.");
-        Command change = new Command("Сменить токен", Command.OK, 1);
+        final Command change = new Command("Сменить токен", Command.OK, 1);
         Command back = new Command("Назад", Command.BACK, 2);
         settings.addCommand(change);
         settings.addCommand(back);
