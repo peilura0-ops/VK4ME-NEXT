@@ -1247,18 +1247,7 @@ public class VK4MENext extends MIDlet
                         avatarUrls.addElement(feedAvatarUrl(post, profiles, groups));
 
                         Vector urls = new Vector();
-                        Vector attachments = VKJson.getArray(post, "attachments");
-                        int postPhotoCount = 0;
-                        for (int j = 0; j < attachments.size() && postPhotoCount < 4; j++) {
-                            Hashtable attachment = VKJson.asObject(attachments.elementAt(j));
-                            if (!"photo".equals(VKJson.getString(attachment, "type"))) continue;
-                            Hashtable photo = VKJson.getObject(attachment, "photo");
-                            String photoUrl = feedPhotoUrl(VKJson.getArray(photo, "sizes"));
-                            if (photoUrl.length() > 0) {
-                                urls.addElement(photoUrl);
-                                postPhotoCount++;
-                            }
-                        }
+                        collectFeedPhotoUrls(post, urls, 0);
                         photoLists.addElement(urls);
                     }
 
@@ -1333,6 +1322,24 @@ public class VK4MENext extends MIDlet
         return "Автор ID " + source;
     }
 
+    private void collectFeedPhotoUrls(Hashtable post, Vector urls, int depth) {
+        if (post == null || depth > 2 || urls.size() >= 6) return;
+        Vector attachments = VKJson.getArray(post, "attachments");
+        for (int i = 0; i < attachments.size() && urls.size() < 6; i++) {
+            Hashtable attachment = VKJson.asObject(attachments.elementAt(i));
+            if (!"photo".equals(VKJson.getString(attachment, "type"))) continue;
+            Hashtable photo = VKJson.getObject(attachment, "photo");
+            String photoUrl = feedPhotoUrl(VKJson.getArray(photo, "sizes"));
+            if (photoUrl.length() > 0 && !urls.contains(photoUrl)) {
+                urls.addElement(photoUrl);
+            }
+        }
+        Vector copies = VKJson.getArray(post, "copy_history");
+        for (int i = 0; i < copies.size() && urls.size() < 6; i++) {
+            collectFeedPhotoUrls(VKJson.asObject(copies.elementAt(i)), urls, depth + 1);
+        }
+    }
+
     private String feedPhotoUrl(Vector sizes) {
         String small = "";
         String medium = "";
@@ -1374,24 +1381,6 @@ public class VK4MENext extends MIDlet
             }
         }
         return "";
-    }
-
-    private Image downloadFeedImage(String url) {
-        String small = "";
-        String medium = "";
-        String any = "";
-        for (int i = 0; i < sizes.size(); i++) {
-            Hashtable size = VKJson.asObject(sizes.elementAt(i));
-            String type = VKJson.getString(size, "type");
-            String url = VKJson.getString(size, "url");
-            if (url.length() == 0) continue;
-            if (any.length() == 0) any = url;
-            if ("s".equals(type) || "m".equals(type) || "q".equals(type)) small = url;
-            if ("x".equals(type)) medium = url;
-        }
-        if (medium.length() > 0) return medium;
-        if (small.length() > 0) return small;
-        return any;
     }
 
     private Image downloadFeedImage(String url) {
