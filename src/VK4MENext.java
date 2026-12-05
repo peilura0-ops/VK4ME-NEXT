@@ -4,6 +4,7 @@ import javax.microedition.io.*;
 import javax.microedition.rms.*;
 import javax.microedition.media.*;
 import javax.microedition.media.control.RecordControl;
+import javax.microedition.media.control.VideoControl;
 import java.io.*;
 import java.util.Hashtable;
 import java.util.Vector;
