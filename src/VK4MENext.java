@@ -670,6 +670,7 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == userList && c == openUserCommand) {
+            ownProfileView = false;
             int selected = userList.getSelectedIndex();
             if (selected >= 0 && selected < userIds.size()) {
                 request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
@@ -1022,8 +1023,7 @@ public class VK4MENext extends MIDlet
 
                             if (avatarUrl.length() > 0) profileForm.addCommand(avatarOpenCommand);
                             profileForm.addCommand(profilePhotosCommand);
-                            if (!ownProfileView) profileForm.addCommand(profileWallCommand);
-                            else profileForm.addCommand(createWallPostCommand);
+                            if (ownProfileView) profileForm.addCommand(createWallPostCommand);
                             profileForm.addCommand(profileFriendsCommand);
         profileForm.addCommand(profileAlbumsCommand);
         profileForm.addCommand(addFriendCommand);
@@ -1031,7 +1031,7 @@ public class VK4MENext extends MIDlet
                             profileForm.addCommand(new Command("Назад", Command.BACK, 3));
                             profileForm.setCommandListener(VK4MENext.this);
                             display.setCurrent(profileForm);
-                            if (ownProfileView) request("wall.get?owner_id=" + encode(currentProfileId) + "&count=20&filter=owner");
+                            request("wall.get?owner_id=" + encode(currentProfileId) + "&count=20&filter=owner");
                         }
                     });
                 }
@@ -1121,8 +1121,8 @@ public class VK4MENext extends MIDlet
                     }
                     display.callSerially(new Runnable() {
                         public void run() {
-                            boolean inlineOwnWall = ownProfileView && profileForm != null;
-                            Form wall = inlineOwnWall ? profileForm : new Form("Стена VK");
+                            boolean inlineOwnWall = profileForm != null;
+                            Form wall = inlineOwnWall ? profileForm : new Form("Профиль и стена VK");
                             if (!inlineOwnWall) profileWallForm = wall;
                             wallPostItems.removeAllElements();
                             wallPostIds.removeAllElements();
@@ -1147,7 +1147,7 @@ public class VK4MENext extends MIDlet
                             if (postTexts.size() == 0) wall.append("На стене нет доступных записей.");
                             if (inlineOwnWall) {
                                 wall.append(new StringItem(null, " "));
-                                wall.addCommand(createWallPostCommand);
+                                if (ownProfileView) wall.addCommand(createWallPostCommand);
                                 wall.setCommandListener(VK4MENext.this);
                                 display.setCurrent(profileForm);
                             } else {
