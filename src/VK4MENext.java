@@ -28,6 +28,12 @@ public class VK4MENext extends MIDlet
     private Command openAlbumCommand;
     private Command postLikeCommand;
     private Command addFriendCommand;
+    private Command photoLikeCommand;
+    private Command addCommentCommand;
+    private Form commentForm;
+    private TextField commentField;
+    private Vector photoIds = new Vector();
+    private Vector photoOwnerIds = new Vector();
     private List albumList;
     private Vector albumIds = new Vector();
     private String currentAlbumOwnerId = "";
@@ -159,6 +165,8 @@ public class VK4MENext extends MIDlet
         openAlbumCommand = new Command("Открыть альбом", Command.OK, 1);
         postLikeCommand = new Command("Поставить лайк", Command.SCREEN, 2);
         addFriendCommand = new Command("Добавить в друзья", Command.SCREEN, 2);
+        photoLikeCommand = new Command("Поставить лайк", Command.SCREEN, 2);
+        addCommentCommand = new Command("Написать комментарий", Command.SCREEN, 2);
         postCommentsCommand = new Command("Комментарии", Command.OK, 1);
         photoNextCommand = new Command("Следующее", Command.SCREEN, 2);
         photoPreviousCommand = new Command("Предыдущее", Command.SCREEN, 2);
@@ -625,6 +633,13 @@ public class VK4MENext extends MIDlet
             request("groups.search?q=" + encode(q) + "&count=30");
             return;
         }
+        if (s == commentForm && c == submitCommand) {
+            String body = commentField.getString().trim();
+            if (body.length() == 0) { showText("Комментарий пустой."); return; }
+            request("wall.createComment?owner_id=" + encode(currentCommentsOwnerId) +
+                "&post_id=" + encode(currentCommentsPostId) + "&message=" + encode(body));
+            return;
+        }
         if (s == wallPostForm && c == submitCommand) {
             String postText = wallPostField.getString().trim();
             if (postText.length() == 0) { showText("Текст записи пустой."); return; }
@@ -653,6 +668,14 @@ public class VK4MENext extends MIDlet
         }
         if (s == albumList && (c.getCommandType() == Command.BACK || "Назад".equals(c.getLabel()))) {
             display.setCurrent(profileForm);
+            return;
+        }
+        if (s == photoList && c == photoLikeCommand) {
+            int selected = photoList.getSelectedIndex();
+            if (selected >= 0 && selected < photoIds.size() && selected < photoOwnerIds.size()) {
+                request("likes.add?type=photo&owner_id=" + encode((String)photoOwnerIds.elementAt(selected)) +
+                    "&item_id=" + encode((String)photoIds.elementAt(selected)));
+            }
             return;
         }
         if (s == photoList && c == photoOpenCommand) {
@@ -1176,10 +1199,12 @@ public class VK4MENext extends MIDlet
                 form.append(new StringItem(null, line.toString()));
             }
             if (comments.size() == 0) form.append("Комментарии не найдены или закрыты настройками приватности.");
+            form.addCommand(addCommentCommand);
             form.addCommand(new Command("Назад", Command.BACK, 1));
             form.setCommandListener(new CommandListener() {
                 public void commandAction(Command c, Displayable d) {
-                    if (profileWallForm != null) display.setCurrent(profileWallForm);
+                    if (c == addCommentCommand) showCommentForm();
+                    else if (profileWallForm != null) display.setCurrent(profileWallForm);
                     else showText("Возврат к стене недоступен.");
                 }
             });
@@ -1187,6 +1212,17 @@ public class VK4MENext extends MIDlet
         } catch (Exception e) {
             showText("Ошибка разбора комментариев: " + e.toString());
         }
+    }
+
+    private void showCommentForm() {
+        commentForm = new Form("Новый комментарий");
+        commentForm.append("Текст комментария к записи #" + currentCommentsPostId + ":");
+        commentField = new TextField("Комментарий:", "", 3500, TextField.ANY);
+        commentForm.append(commentField);
+        commentForm.addCommand(submitCommand);
+        commentForm.addCommand(new Command("Назад", Command.BACK, 2));
+        commentForm.setCommandListener(this);
+        display.setCurrent(commentForm);
     }
 
     private void showFriendResults(String json) {
@@ -1381,6 +1417,8 @@ public class VK4MENext extends MIDlet
             Vector items = VKJson.getArray(response, "items");
             photoUrls.removeAllElements();
             photoLabels.removeAllElements();
+            photoIds.removeAllElements();
+            photoOwnerIds.removeAllElements();
             photoList = new List("Фотографии VK", Choice.IMPLICIT);
             for (int i = 0; i < items.size(); i++) {
                 Hashtable photo = VKJson.asObject(items.elementAt(i));
@@ -1391,11 +1429,16 @@ public class VK4MENext extends MIDlet
                 if (imageUrl.length() > 0) {
                     photoUrls.addElement(imageUrl);
                     photoLabels.addElement(caption);
+                    photoIds.addElement(VKJson.getString(photo, "id"));
+                    String ownerId = VKJson.getString(photo, "owner_id");
+                    if (ownerId.length() == 0) ownerId = currentAlbumOwnerId;
+                    photoOwnerIds.addElement(ownerId);
                     photoList.append(caption, null);
                 }
             }
             if (photoUrls.size() == 0) { showText("Фотографии не найдены или VK не разрешил доступ.\n\n" + VKFormatter.format(currentMethod, json)); return; }
             photoList.setSelectCommand(photoOpenCommand);
+            photoList.addCommand(photoLikeCommand);
             photoList.addCommand(nextPageCommand);
             photoList.addCommand(new Command("Назад", Command.BACK, 2));
             photoList.setCommandListener(this);
@@ -2074,6 +2117,8 @@ public class VK4MENext extends MIDlet
                                 showAlbumList(result);
                             } else if (method.indexOf("likes.add") == 0) {
                                 showActionResult(result, "Лайк поставлен.");
+                            } else if (method.indexOf("wall.createComment") == 0) {
+                                showActionResult(result, "Комментарий опубликован.");
                             } else if (method.indexOf("friends.add") == 0) {
                                 showActionResult(result, "Заявка в друзья отправлена.");
                             } else if (method.indexOf("users.get") == 0) {
