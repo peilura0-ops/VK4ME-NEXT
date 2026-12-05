@@ -213,7 +213,12 @@ public class VK4MENext extends MIDlet
             request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
             return;
         }
-        if (s == friendList && c == nextPageCommand && pagedMethod != null) {\n            pageOffset += 50;\n            request(pagedMethod + "&offset=" + pageOffset);\n            return;\n        }\n        if (s == friendList && c == openUserCommand) {
+        if (s == friendList && c == nextPageCommand && pagedMethod != null) {
+            pageOffset += 50;
+            request(pagedMethod + "&offset=" + pageOffset);
+            return;
+        }
+        if (s == friendList && c == openUserCommand) {
             int selected = friendList.getSelectedIndex();
             if (selected >= 0 && selected < friendIds.size()) {
                 request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_100,city,status,bdate,online");
