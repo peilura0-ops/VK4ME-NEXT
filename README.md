@@ -1,89 +1,17 @@
-# VK4ME-NEXT
-Classic VK client for Java ME phones
+# VK4ME NEXT 0.4.0
 
-import javax.microedition.midlet.*;
-import javax.microedition.lcdui.*;
+Полнофункциональный Java ME клиент VK для Nokia S60 / экранов 240×320.
 
-public class VK4MENext extends MIDlet
-        implements CommandListener {
+## Возможности
+- Единственный способ входа: токен VK, сохранение в RMS.
+- Лента новостей с постраничной подгрузкой, фотографиями, видео- и аудиовложениями.
+- Сообщения, диалоги, отправка сообщений и голосовые сообщения (при поддержке MMAPI).
+- Профили, стены, друзья, фотографии, альбомы, лайки и комментарии.
+- Сообщества, поиск пользователей и сообществ, уведомления.
+- Музыкальная библиотека и отдельное воспроизведение, видео с попыткой воспроизведения на устройстве и открытием через CorePlayer.
+- Выдвижная боковая панель, управление цифровой клавиатурой.
+- Настройки отображения и статистика трафика.
 
-    private Display display;
-    private List menu;
-    private Form page;
+## Сборка
+GitHub Actions собирает MIDlet для CLDC 1.1 / MIDP 2.0. Сборка подтверждает компиляцию и упаковку; фактическая работа API, MMAPI, аудио и видео зависит от прошивки, прав токена и поддерживаемых форматов телефона.
 
-    private Command back;
-    private Command exit;
-
-    private String[] sections = {
-        "Лента новостей",
-        "Сообщения",
-        "Фотографии",
-        "Мой профиль",
-        "Друзья",
-        "Музыка"
-    };
-
-    public void startApp() {
-        display = Display.getDisplay(this);
-
-        menu = new List(
-            "VK4ME NEXT",
-            List.IMPLICIT
-        );
-
-        for (int i = 0; i < sections.length; i++) {
-            menu.append(sections[i], null);
-        }
-
-        exit = new Command(
-            "Выход", Command.EXIT, 1
-        );
-
-        menu.addCommand(exit);
-        menu.setCommandListener(this);
-
-        display.setCurrent(menu);
-    }
-
-    private void openPage(int index) {
-        page = new Form(sections[index]);
-
-        page.append(new StringItem(
-            null,
-            "VK4ME NEXT Classic\n\n" +
-            sections[index] +
-            "\n\nРаздел готовится."
-        ));
-
-        back = new Command(
-            "Назад", Command.BACK, 1
-        );
-
-        page.addCommand(back);
-        page.setCommandListener(this);
-
-        display.setCurrent(page);
-    }
-
-    public void commandAction(
-        Command command, Displayable screen
-    ) {
-        if (command == exit) {
-            destroyApp(true);
-            notifyDestroyed();
-        }
-        else if (command == back) {
-            display.setCurrent(menu);
-        }
-        else if (screen == menu &&
-                 command == List.SELECT_COMMAND) {
-            openPage(menu.getSelectedIndex());
-        }
-    }
-
-    public void pauseApp() {
-    }
-
-    public void destroyApp(boolean unconditional) {
-    }
-}
