@@ -128,18 +128,18 @@ public final class VKFormatter {
         Hashtable response = VKJson.asObject(value);
         Vector items = VKJson.getArray(response, "items");
         StringBuffer out = new StringBuffer();
-        out.append("ИСТОРИЯ ДИАЛОГА\\n");
-        out.append("Сообщений: ").append(items.size()).append("\\n\\n");
+        out.append("ИСТОРИЯ ДИАЛОГА\n");
+        out.append("Сообщений: ").append(items.size()).append("\n\n");
         for (int i = 0; i < items.size(); i++) {
             Hashtable message = VKJson.asObject(items.elementAt(i));
             String from = VKJson.getString(message, "from_id");
             String text = VKJson.getString(message, "text");
             String date = VKJson.getString(message, "date");
-            out.append("────────────\\n");
-            out.append("От: ").append(from).append("\\n");
-            if (date.length() > 0) out.append("Дата: ").append(date).append("\\n");
+            out.append("────────────\n");
+            out.append("От: ").append(from).append("\n");
+            if (date.length() > 0) out.append("Дата: ").append(date).append("\n");
             out.append(text.length() == 0 ? "[вложение или пустое сообщение]" : limit(text, 650));
-            out.append("\\n\\n");
+            out.append("\n\n");
         }
         if (items.size() == 0) out.append("История пуста или недоступна.");
         return out.toString();
