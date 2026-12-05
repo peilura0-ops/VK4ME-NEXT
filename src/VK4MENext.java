@@ -645,7 +645,8 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == wallPostForm && c == wallPostBackCommand) {
-            display.setCurrent(profileForm != null ? profileForm : menu);
+            if (profileForm != null) display.setCurrent(profileForm);
+            else showMenu();
             return;
         }
         if (s == wallPostForm && c == submitCommand) {
