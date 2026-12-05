@@ -100,6 +100,12 @@ public class VK4MENext extends MIDlet
     private Form newsForm;
     private Vector feedPhotoImages = new Vector();
     private boolean newsRequestInProgress = false;
+    private boolean newsAppendMode = false;
+    private Form groupFeedForm;
+    private Command groupNextCommand;
+    private int groupWallOffset = 0;
+    private boolean groupAppendMode = false;
+    private boolean groupRequestInProgress = false;
     private PhotoViewerCanvas photoViewerCanvas;
     private Command photoNextCommand;
     private Command photoPreviousCommand;
@@ -173,6 +179,7 @@ public class VK4MENext extends MIDlet
         videoAttachmentOpenCommand = new Command("Смотреть видео", Command.OK, 1);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
         newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
+        groupNextCommand = new Command("Загрузить ещё ↓", Command.SCREEN, 3);
         voiceCommand = new Command("Отправить файл", Command.OK, 1);
         recordStartCommand = new Command("Начать запись", Command.SCREEN, 2);
         recordStopCommand = new Command("Остановить и отправить", Command.OK, 1);
@@ -615,12 +622,23 @@ public class VK4MENext extends MIDlet
             }
             return;
         }
+        if (s == groupFeedForm && c == groupNextCommand && !groupRequestInProgress) {
+            groupWallOffset += 10; groupAppendMode = true; groupRequestInProgress = true;
+            request("wall.get?owner_id=-" + encode(currentGroupId) + "&count=10&offset=" + groupWallOffset + "&filter=all");
+            return;
+        }
+        if (s == groupFeedForm && c == refreshCommand && !groupRequestInProgress) {
+            groupWallOffset = 0; groupAppendMode = false; groupFeedForm = null;
+            request("wall.get?owner_id=-" + encode(currentGroupId) + "&count=10&offset=0&filter=all");
+            return;
+        }
         if (s == groupList && c == openGroupCommand) {
             int selected = groupList.getSelectedIndex();
             if (selected >= 0 && selected < groupIds.size()) {
                 String groupId = (String)groupIds.elementAt(selected);
                 currentGroupId = groupId;
-                request("wall.get?owner_id=-" + encode(groupId) + "&count=10&filter=all");
+                groupWallOffset = 0; groupAppendMode = false; groupFeedForm = null;
+                request("wall.get?owner_id=-" + encode(groupId) + "&count=10&offset=0&filter=all");
             }
             return;
         }
@@ -798,10 +816,12 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == newsForm && c == newsNextCommand && newsNextFrom.length() > 0) {
+            newsAppendMode = true;
             requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
+            newsAppendMode = true;
             requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
@@ -815,11 +835,13 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == newsForm && c == refreshCommand && currentMethod != null) {
+            newsAppendMode = false;
             newsNextFrom = "";
             requestNews("newsfeed.get?filters=post&count=10&extended=1");
             return;
         }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
+            newsAppendMode = false;
             request(currentMethod);
             return;
         }
@@ -1269,6 +1291,10 @@ public class VK4MENext extends MIDlet
         } catch (Exception e) { showText("Ошибка списка сообществ: " + e.toString()); }
     }
 
+    private boolean hasCommand(Displayable screen, Command command) {
+        return screen != null && command != null;
+    }
+
     private void showGroupWall(final String json) {
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -1306,7 +1332,7 @@ public class VK4MENext extends MIDlet
                 collectFeedVideoData(post, vt, vu, 0);
                 videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
             }
-            showText("Загружаю публикации сообщества...");
+            showText(groupAppendMode ? "Загружаю следующие публикации сообщества..." : "Загружаю публикации сообщества...");
             Thread worker = new Thread(new Runnable() {
                 public void run() {
                     try {
@@ -1326,9 +1352,16 @@ public class VK4MENext extends MIDlet
                         }
                         display.callSerially(new Runnable() {
                             public void run() {
-                                Form feed = new Form("Сообщество VK");
-                                appendVKHeader(feed, "Публикации сообщества");
-                                feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
+                                Form feed;
+                                if (groupAppendMode && groupFeedForm != null) {
+                                    feed = groupFeedForm;
+                                    feed.append(new StringItem(null, "↓ Загружена следующая порция публикаций"));
+                                } else {
+                                    feed = new Form("Сообщество VK");
+                                    appendVKHeader(feed, "Публикации сообщества");
+                                    feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
+                                    groupFeedForm = feed;
+                                }
                                 for (int i = 0; i < bodies.size(); i++) {
                                     feed.append(new VKCardItem((String)bodies.elementAt(i)));
                                     Vector images = (Vector)loadedImages.elementAt(i);
@@ -1349,13 +1382,17 @@ public class VK4MENext extends MIDlet
                                     feed.append(new StringItem(null, " "));
                                 }
                                 if (bodies.size() == 0) feed.append("В сообществе пока нет публикаций.");
+                                if (posts.size() >= 10 && !hasCommand(feed, groupNextCommand)) feed.addCommand(groupNextCommand);
                                 feed.addCommand(new Command("Назад", Command.BACK, 1));
-                                feed.addCommand(refreshCommand);
+                                if (!hasCommand(feed, refreshCommand)) feed.addCommand(refreshCommand);
                                 feed.setCommandListener(VK4MENext.this);
+                                groupAppendMode = false;
+                                groupRequestInProgress = false;
                                 display.setCurrent(feed);
                             }
                         });
                     } catch (Exception e) {
+                        groupRequestInProgress = false;
                         final String error = e.toString();
                         display.callSerially(new Runnable() {
                             public void run() { showText("Ошибка загрузки публикаций сообщества: " + error); }
@@ -2450,7 +2487,7 @@ public class VK4MENext extends MIDlet
         worker.start();
     }
     private void showNewsFeedResult(final String json) {
-        showText("Подготавливаю ленту и фотографии...");
+        showText(newsAppendMode ? "Загружаю следующие публикации..." : "Подготавливаю ленту и фотографии...");
         Thread worker = new Thread(new Runnable() {
             public void run() {
                 final Vector titles = new Vector();
@@ -2528,9 +2565,12 @@ public class VK4MENext extends MIDlet
                     final Vector finalAvatars = loadedAvatars;
                     display.callSerially(new Runnable() {
                         public void run() {
-                            newsForm = new Form("Новости VK");
-                            appendVKHeader(newsForm, "Новости");
-                            feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
+                            if (!newsAppendMode || newsForm == null) {
+                                newsForm = new Form("Новости VK");
+                                appendVKHeader(newsForm, "Новости");
+                                feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
+                            }
+                            newsForm.append(new StringItem(null, newsAppendMode ? "↓ Новые публикации загружены" : "Лента новостей"));
                             for (int i = 0; i < bodies.size(); i++) {
                                 Image avatar = (Image)finalAvatars.elementAt(i);
                                 if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
@@ -2553,6 +2593,7 @@ public class VK4MENext extends MIDlet
                                 newsForm.append(new StringItem(null, " "));
                             }
                             if (bodies.size() == 0) newsForm.append("Лента пуста или VK не вернул публикации.");
+                            newsAppendMode = false;
                             newsForm.addCommand(new Command("Назад", Command.BACK, 1));
                             newsForm.addCommand(refreshCommand);
                             if (newsNextFrom.length() > 0) newsForm.addCommand(newsNextCommand);
