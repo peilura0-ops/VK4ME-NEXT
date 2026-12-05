@@ -49,6 +49,8 @@ jobs:
           public interface Player {
               void realize() throws MediaException;
               Control getControl(String controlType);
+              void start() throws MediaException;
+              void stop() throws MediaException;
               void close();
           }
           EOF
@@ -59,6 +61,14 @@ jobs:
               public static Player createPlayer(String locator) throws java.io.IOException, MediaException {
                   return null;
               }
+          }
+          EOF
+          cat > build/mmapi-src/javax/microedition/media/control/VideoControl.java <<'EOF'
+          package javax.microedition.media.control;
+          public interface VideoControl extends javax.microedition.media.Control {
+              public static final String USE_GUI_PRIMITIVE = "GUI";
+              Object initDisplayMode(String mode, Object arg);
+              void setVisible(boolean visible);
           }
           EOF
           cat > build/mmapi-src/javax/microedition/media/control/RecordControl.java <<'EOF'
@@ -78,7 +88,8 @@ jobs:
             build/mmapi-src/javax/microedition/media/MediaException.java \
             build/mmapi-src/javax/microedition/media/Player.java \
             build/mmapi-src/javax/microedition/media/Manager.java \
-            build/mmapi-src/javax/microedition/media/control/RecordControl.java
+            build/mmapi-src/javax/microedition/media/control/RecordControl.java \
+            build/mmapi-src/javax/microedition/media/control/VideoControl.java
 
       - name: Compile MIDlet
         run: |
