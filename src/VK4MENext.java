@@ -2967,7 +2967,6 @@ public class VK4MENext extends MIDlet
     }
 
     public void destroyApp(boolean unconditional) {
-        stopNewsAutoRefresh();
         releaseVoiceRecorder();
     }
 }
