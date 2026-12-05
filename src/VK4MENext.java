@@ -1283,7 +1283,7 @@ public class VK4MENext extends MIDlet
                     while ((count = in.read(buffer)) != -1) {
                         total += count;
                         if (total > 2 * 1024 * 1024) {
-                            throw new IOException("Ответ ленты превышает лимит 2 МБ. Уменьшаю число записей.");
+                            throw new IOException("Ответ ленты слишком большой (лимит 2 МБ). Уменьшаю число записей.");
                         }
                         out.write(buffer, 0, count);
                     }
@@ -1305,10 +1305,12 @@ public class VK4MENext extends MIDlet
                     final String retryMethod;
                     if (error.indexOf("Ответ ленты слишком большой") >= 0 &&
                             method.indexOf("count=5") >= 0) {
-                        retryMethod = method.replace("count=5", "count=3");
+                        int pos = method.indexOf("count=5");
+                        retryMethod = method.substring(0, pos) + "count=3" + method.substring(pos + 7);
                     } else if (error.indexOf("Ответ ленты слишком большой") >= 0 &&
                             method.indexOf("count=3") >= 0) {
-                        retryMethod = method.replace("count=3", "count=1");
+                        int pos = method.indexOf("count=3");
+                        retryMethod = method.substring(0, pos) + "count=1" + method.substring(pos + 7);
                     } else {
                         retryMethod = null;
                     }
