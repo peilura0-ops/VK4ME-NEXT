@@ -444,7 +444,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 6) {
                 showSearchForm();
             } else if (index == 7) {
-                request("users.get?fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
+                request("users.get?fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             } else if (index == 8) {
                 pageOffset = 0;
                 pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
@@ -580,14 +580,14 @@ public class VK4MENext extends MIDlet
         if (s == friendList && c == openUserCommand) {
             int selected = friendList.getSelectedIndex();
             if (selected >= 0 && selected < friendIds.size()) {
-                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
+                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             }
             return;
         }
         if (s == userList && c == openUserCommand) {
             int selected = userList.getSelectedIndex();
             if (selected >= 0 && selected < userIds.size()) {
-                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
+                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             }
             return;
         }
@@ -756,6 +756,78 @@ public class VK4MENext extends MIDlet
     }
 
 
+    private class ProfileBannerItem extends CustomItem {
+        private String title;
+        private String subtitle;
+        private String presence;
+
+        ProfileBannerItem(String name, String id, String state) {
+            super("Профиль");
+            title = name == null ? "" : name;
+            subtitle = id == null ? "" : "vk.com/id" + id;
+            presence = state == null ? "" : state;
+        }
+
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 66; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) { return 66; }
+
+        protected void paint(Graphics g, int width, int height) {
+            g.setColor(0, 119, 255);
+            g.fillRoundRect(0, 0, width, height, 10, 10);
+            g.setColor(255, 255, 255);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE));
+            String shown = title;
+            while (shown.length() > 22) shown = shown.substring(0, shown.length() - 1);
+            g.drawString(shown, 10, 8, Graphics.TOP | Graphics.LEFT);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+            g.drawString(subtitle, 10, 34, Graphics.TOP | Graphics.LEFT);
+            g.drawString(presence, 10, 49, Graphics.TOP | Graphics.LEFT);
+        }
+    }
+
+    private class ProfileStatsItem extends CustomItem {
+        private String[] values;
+        private String[] labels;
+
+        ProfileStatsItem(String friends, String photos, String videos, String followers) {
+            super("Статистика");
+            values = new String[] { safeCount(friends), safeCount(photos), safeCount(videos), safeCount(followers) };
+            labels = new String[] { "Друзья", "Фото", "Видео", "Подписчики" };
+        }
+
+        private String safeCount(String value) {
+            return value == null || value.length() == 0 ? "—" : value;
+        }
+
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 48; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) { return 48; }
+
+        protected void paint(Graphics g, int width, int height) {
+            int cell = width / 4;
+            g.setColor(232, 241, 252);
+            g.fillRoundRect(0, 0, width, height, 8, 8);
+            for (int i = 0; i < 4; i++) {
+                int center = cell * i + cell / 2;
+                g.setColor(0, 90, 190);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_MEDIUM));
+                g.drawString(values[i], center, 5, Graphics.TOP | Graphics.HCENTER);
+                g.setColor(70, 85, 105);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+                g.drawString(labels[i], center, 27, Graphics.TOP | Graphics.HCENTER);
+            }
+        }
+    }
+
+    private void appendProfileSection(String title) {
+        StringItem heading = new StringItem(null, title);
+        heading.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_MEDIUM));
+        profileForm.append(heading);
+    }
+
     private void showProfile(final String json) {
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -769,7 +841,10 @@ public class VK4MENext extends MIDlet
             final String name = (VKJson.getString(user, "first_name") + " " +
                 VKJson.getString(user, "last_name")).trim();
             final String id = VKJson.getString(user, "id");
-            String photo = VKJson.getString(user, "photo_200_orig");
+            String photo = VKJson.getString(user, "photo_max_orig");
+            if (photo.length() == 0) photo = VKJson.getString(user, "photo_400_orig");
+            if (photo.length() == 0) photo = VKJson.getString(user, "photo_max");
+            if (photo.length() == 0) photo = VKJson.getString(user, "photo_200_orig");
             if (photo.length() == 0) photo = VKJson.getString(user, "photo_200");
             if (photo.length() == 0) photo = VKJson.getString(user, "photo_100");
             currentAvatarUrl = photo;
@@ -813,7 +888,9 @@ public class VK4MENext extends MIDlet
                     display.callSerially(new Runnable() {
                         public void run() {
                             profileForm = new Form(name.length() == 0 ? "Профиль VK" : name);
-                            profileForm.append(new StringItem(null, "VK  ·  ПРОФИЛЬ"));
+                            String presenceText = "1".equals(online) ? "● В сети" : "○ Не в сети";
+                            if ("1".equals(verified)) presenceText += "  ✓";
+                            profileForm.append(new ProfileBannerItem(name, id, presenceText));
                             if (loaded != null) {
                                 ImageItem avatarItem = new ImageItem(null, loaded, ImageItem.LAYOUT_CENTER, "Аватар недоступен");
                                 avatarItem.setDefaultCommand(avatarOpenCommand);
@@ -822,25 +899,22 @@ public class VK4MENext extends MIDlet
                             } else {
                                 profileForm.append(new StringItem("Фотография", "Аватар недоступен"));
                             }
+                            profileForm.append(new ProfileStatsItem(friendsCount, photosCount, videosCount, followers));
                             profileForm.append(new StringItem("Имя", name));
                             profileForm.append(new StringItem("ID", "id" + id));
-                            if (domain.length() > 0) profileForm.append(new StringItem("Короткий адрес", "vk.com/" + domain));
+                            if (domain.length() > 0) profileForm.append(new StringItem("Адрес", "vk.com/" + domain));
                             if ("1".equals(verified)) profileForm.append(new StringItem("Страница", "Подтверждённая"));
-                            profileForm.append(new StringItem("Сеть", "1".equals(online) ? "Сейчас онлайн" : "Не в сети"));
-                            if (lastSeen.length() > 0 && !"1".equals(online)) profileForm.append(new StringItem("Последний визит", lastSeen));
-                            if (platform.length() > 0 && "1".equals(online)) profileForm.append(new StringItem("Устройство", platform));
+                            appendProfileSection("ИНФОРМАЦИЯ");
                             if (status.length() > 0) profileForm.append(new StringItem("Статус", status));
                             if (city.length() > 0) profileForm.append(new StringItem("Город", city));
                             if (homeTown.length() > 0) profileForm.append(new StringItem("Родной город", homeTown));
                             if (bdate.length() > 0) profileForm.append(new StringItem("День рождения", bdate));
                             if (relation.length() > 0) profileForm.append(new StringItem("Семейное положение", relation));
-                            if (followers.length() > 0) profileForm.append(new StringItem("Подписчики", followers));
-                            if (friendsCount.length() > 0) profileForm.append(new StringItem("Друзья", friendsCount));
-                            if (photosCount.length() > 0) profileForm.append(new StringItem("Фотографии", photosCount));
-                            if (videosCount.length() > 0) profileForm.append(new StringItem("Видеозаписи", videosCount));
-                            if (audiosCount.length() > 0) profileForm.append(new StringItem("Аудиозаписи", audiosCount));
-                            if (groupsCount.length() > 0) profileForm.append(new StringItem("Сообщества", groupsCount));
+                            if (lastSeen.length() > 0 && !"1".equals(online)) profileForm.append(new StringItem("Последний визит", lastSeen));
+                            if (platform.length() > 0 && "1".equals(online)) profileForm.append(new StringItem("Устройство", platform));
                             if (activities.length() > 0) profileForm.append(new StringItem("Деятельность", activities));
+                            if (groupsCount.length() > 0) profileForm.append(new StringItem("Сообщества", groupsCount));
+                            appendProfileSection("ИНТЕРЕСЫ"); 
                             if (interests.length() > 0) profileForm.append(new StringItem("Интересы", interests));
                             if (music.length() > 0) profileForm.append(new StringItem("Любимая музыка", music));
                             if (movies.length() > 0) profileForm.append(new StringItem("Любимые фильмы", movies));
