@@ -100,9 +100,14 @@ public class VK4MENext extends MIDlet
         loginForm = new Form("VK4ME NEXT 0.3");
 
         loginForm.append(
-            "VK4ME NEXT 2.0\n\n" +
-            "Клиент VK для Nokia\n\n" +
-            "Введи токен доступа VK:\n");
+            "VK4ME NEXT 2.0
+
+" +
+            "Клиент VK для Nokia
+
+" +
+            "Введи токен доступа VK:
+");
 
         tokenField = new TextField(
             "Токен:",
@@ -191,7 +196,11 @@ public class VK4MENext extends MIDlet
                 showText("МУЗЫКА
 
 VK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
-            } else if (index == 10) {\n                showVoiceForm();\n            } else if (index == 11) {\n                showSettings();\n            } else {
+            } else if (index == 10) {
+                showVoiceForm();
+            } else if (index == 11) {
+                showSettings();
+            } else {
                 destroyApp(true);
                 notifyDestroyed();
             }
@@ -442,7 +451,9 @@ VK ограничивает доступ к аудио через API. Разд�
                     photoList.append(caption, null);
                 }
             }
-            if (photoUrls.size() == 0) { showText("Фотографии не найдены или VK не разрешил доступ.\n\n" + VKFormatter.format(currentMethod, json)); return; }
+            if (photoUrls.size() == 0) { showText("Фотографии не найдены или VK не разрешил доступ.
+
+" + VKFormatter.format(currentMethod, json)); return; }
             photoList.setSelectCommand(photoOpenCommand);
             photoList.addCommand(nextPageCommand);
             photoList.addCommand(new Command("Назад", Command.BACK, 2));
@@ -595,12 +606,18 @@ VK ограничивает доступ к аудио через API. Разд�
             }
             byte[] audioBytes = audio.toByteArray();
             ByteArrayOutputStream body = new ByteArrayOutputStream();
-            String head = "--" + boundary + "\r\n" +
-                "Content-Disposition: form-data; name=\\"file\\"; filename=\\"voice.ogg\\"\r\n" +
-                "Content-Type: audio/ogg\r\n\r\n";
+            String head = "--" + boundary + "\r
+" +
+                "Content-Disposition: form-data; name=\\"file\\"; filename=\\"voice.ogg\\"\r
+" +
+                "Content-Type: audio/ogg\r
+\r
+";
             body.write(head.getBytes("UTF-8"));
             body.write(audioBytes);
-            body.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+            body.write(("\r
+--" + boundary + "--\r
+").getBytes("UTF-8"));
             return body.toByteArray();
         } finally {
             try { if (in != null) in.close(); } catch (Exception ignored) { }
@@ -665,14 +682,19 @@ VK ограничивает доступ к аудио через API. Разд�
                         VKJson.getString(sendError, "error_msg"));
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Голосовое сообщение отправлено.\n\nФормат файла: OGG Opus, моно.");
+                            showText("Голосовое сообщение отправлено.
+
+Формат файла: OGG Opus, моно.");
                         }
                     });
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Не удалось отправить голосовое сообщение:\\n" +
-                                e.toString() + "\\n\\nПроверь путь, доступ к файлам и формат OGG Opus.");
+                            showText("Не удалось отправить голосовое сообщение:\
+" +
+                                e.toString() + "\
+\
+Проверь путь, доступ к файлам и формат OGG Opus.");
                         }
                     });
                 }
@@ -808,7 +830,8 @@ VK ограничивает доступ к аудио через API. Разд�
 
     private void request(final String method) {
         currentMethod = method;
-        showText("Подключение к VK...\nЗагрузка...");
+        showText("Подключение к VK...
+Загрузка...");
 
         Thread worker = new Thread(new Runnable() {
             public void run() {
@@ -869,7 +892,8 @@ VK ограничивает доступ к аудио через API. Разд�
 
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Ошибка:\n" + error);
+                            showText("Ошибка:
+" + error);
                         }
                     });
 
@@ -897,7 +921,8 @@ VK ограничивает доступ к аудио через API. Разд�
             "Назад", Command.BACK, 1);
 
         viewer.addCommand(backCommand);
-        if (currentMethod != null) viewer.addCommand(refreshCommand);\n        if (currentMethod != null && currentMethod.indexOf("newsfeed.get") == 0 && newsNextFrom.length() > 0) viewer.addCommand(newsNextCommand);
+        if (currentMethod != null) viewer.addCommand(refreshCommand);
+        if (currentMethod != null && currentMethod.indexOf("newsfeed.get") == 0 && newsNextFrom.length() > 0) viewer.addCommand(newsNextCommand);
         if (pagedMethod != null && currentMethod != null && (currentMethod.indexOf("friends.get") == 0 || currentMethod.indexOf("photos.get") == 0)) viewer.addCommand(nextPageCommand);
         viewer.setCommandListener(this);
 
