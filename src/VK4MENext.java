@@ -33,6 +33,7 @@ public class VK4MENext extends MIDlet
         "Мой профиль",
         "Фотографии",
         "Музыка",
+        "Проверка VK ID",
         "Настройки",
         "Выход"
     };
@@ -56,10 +57,10 @@ public class VK4MENext extends MIDlet
     }
 
     private void showLogin() {
-        loginForm = new Form("VK4ME NEXT 2.0");
+        loginForm = new Form("VK4ME NEXT 0.3");
 
         loginForm.append(
-            "VK4ME NEXT 2.0\n\n" +
+            "VK4ME NEXT\n\n" +
             "Клиент VK для Nokia\n\n" +
             "Введи токен доступа VK:\n");
 
@@ -83,7 +84,7 @@ public class VK4MENext extends MIDlet
 
     private void showMenu() {
         menu = new List(
-            "VK4ME NEXT 2.0",
+            "VK4ME NEXT 0.3",
             Choice.IMPLICIT);
 
         for (int i = 0; i < ITEMS.length; i++) {
@@ -140,6 +141,8 @@ public class VK4MENext extends MIDlet
                     "МУЗЫКА\n\n" +
                     "Аудиоплеер будет добавлен следующим этапом.");
             } else if (index == 6) {
+                showText(VKIDCapabilities.report());
+            } else if (index == 7) {
                 showLogin();
             } else {
                 destroyApp(true);
@@ -228,7 +231,7 @@ public class VK4MENext extends MIDlet
 
     private void showText(String text) {
         viewer = new TextBox(
-            "VK4ME NEXT 2.0",
+            "VK4ME NEXT 0.3",
             text,
             12000,
             TextField.ANY);
