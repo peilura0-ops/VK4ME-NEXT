@@ -296,12 +296,14 @@ public class VK4MENext extends MIDlet implements CommandListener {
             generation++;
             final int run = generation;
             stopRequested = true;
-            Player old = player;
+            final Player old = player;
             player = null;
-            if (old != null) closePlayer(old);
             stopRequested = false;
             Thread worker = new Thread(new Runnable() {
-                public void run() { startPlayer(url, run); }
+                public void run() {
+                    if (old != null) closePlayer(old);
+                    startPlayer(url, run);
+                }
             });
             worker.start();
         }
