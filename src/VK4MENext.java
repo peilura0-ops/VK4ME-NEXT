@@ -13,6 +13,13 @@ public class VK4MENext extends MIDlet
     private Form loginForm;
 
     private TextField tokenField;
+    private TextField peerField;
+    private TextField messageField;
+    private Form peerForm;
+    private Form sendForm;
+    private Command submitCommand;
+    private Command refreshCommand;
+    private String currentMethod = null;
     private String token = "";
 
     private Command openCommand;
@@ -29,6 +36,8 @@ public class VK4MENext extends MIDlet
     private static final String[] ITEMS = {
         "Новости",
         "Сообщения",
+        "Открыть диалог",
+        "Написать сообщение",
         "Друзья",
         "Мой профиль",
         "Фотографии",
@@ -47,6 +56,8 @@ public class VK4MENext extends MIDlet
 
         openCommand = new Command(
             "Открыть", Command.OK, 1);
+        submitCommand = new Command("Продолжить", Command.OK, 1);
+        refreshCommand = new Command("Обновить", Command.SCREEN, 2);
 
         if (token.length() == 0) {
             showLogin();
@@ -130,17 +141,19 @@ public class VK4MENext extends MIDlet
             } else if (index == 1) {
                 request("messages.getConversations?count=15");
             } else if (index == 2) {
-                request("friends.get?count=50&fields=first_name,last_name");
+                showPeerForm(false);
             } else if (index == 3) {
-                request("users.get?fields=photo_100,city");
+                showPeerForm(true);
             } else if (index == 4) {
-                request("photos.get?album_id=profile&count=20");
+                request("friends.get?count=50&fields=first_name,last_name");
             } else if (index == 5) {
-                showText(
-                    "МУЗЫКА\n\n" +
-                    "Аудиоплеер будет добавлен следующим этапом.");
+                request("users.get?fields=photo_100,city");
             } else if (index == 6) {
-                showLogin();
+                request("photos.get?album_id=profile&count=20");
+            } else if (index == 7) {
+                showText("МУЗЫКА\n\nРаздел аудио пока ожидает отдельной реализации.");
+            } else if (index == 8) {
+                showSettings();
             } else {
                 destroyApp(true);
                 notifyDestroyed();
@@ -176,7 +189,57 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private void showPeerForm(boolean sending) {
+        peerForm = new Form(sending ? "Новое сообщение" : "Открыть диалог");
+        peerForm.append(sending ? "ID пользователя:" : "peer_id собеседника:");
+        peerField = new TextField("ID:", "", 32, TextField.NUMERIC);
+        peerForm.append(peerField);
+        peerForm.addCommand(submitCommand);
+        peerForm.addCommand(new Command("Назад", Command.BACK, 2));
+        peerForm.setCommandListener(this);
+        display.setCurrent(peerForm);
+    }
+
+    private void showSendForm(String peer) {
+        sendForm = new Form("Новое сообщение");
+        sendForm.append("Получатель ID: " + peer);
+        peerField = new TextField("ID:", peer, 32, TextField.NUMERIC);
+        sendForm.append(peerField);
+        messageField = new TextField("Текст:", "", 3500, TextField.ANY);
+        sendForm.append(messageField);
+        sendForm.addCommand(submitCommand);
+        sendForm.addCommand(new Command("Назад", Command.BACK, 2));
+        sendForm.setCommandListener(this);
+        display.setCurrent(sendForm);
+    }
+
+    private void showSettings() {
+        Form settings = new Form("Настройки");
+        settings.append("Токен хранится локально в памяти приложения.");
+        Command change = new Command("Сменить токен", Command.OK, 1);
+        Command back = new Command("Назад", Command.BACK, 2);
+        settings.addCommand(change);
+        settings.addCommand(back);
+        settings.setCommandListener(new CommandListener() {
+            public void commandAction(Command c, Displayable d) {
+                if (c == change) {
+                    token = "";
+                    deleteToken();
+                    showLogin();
+                } else {
+                    showMenu();
+                }
+            }
+        });
+        display.setCurrent(settings);
+    }
+
+    private void deleteToken() {
+        try { RecordStore.deleteRecordStore(STORE); } catch (Exception ignored) { }
+    }
+
     private void request(final String method) {
+        currentMethod = method;
         showText("Подключение к VK...\nЗагрузка...");
 
         Thread worker = new Thread(new Runnable() {
@@ -260,6 +323,7 @@ public class VK4MENext extends MIDlet
             "Назад", Command.BACK, 1);
 
         viewer.addCommand(backCommand);
+        if (currentMethod != null) viewer.addCommand(refreshCommand);
         viewer.setCommandListener(this);
 
         display.setCurrent(viewer);
