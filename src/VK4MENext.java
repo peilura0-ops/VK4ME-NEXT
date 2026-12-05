@@ -881,11 +881,10 @@ public class VK4MENext extends MIDlet
                 String row = title;
                 if (duration.length() > 0) row += " [" + formatVideoDuration(duration) + "]";
                 Hashtable files = VKJson.getObject(video, "files");
-                String stream = VKJson.getString(files, "mp4_240");
-                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_360");
-                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_480");
-                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_720");
-                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_1080");
+                String stream = chooseNokiaVideoStream(files);
+                String quality = getNokiaVideoQuality(files);
+                if (quality.length() > 0) row += " [" + quality + "p]";
+
                 String web = VKJson.getString(video, "player");
                 if (web.length() == 0 && owner.length() > 0 && id.length() > 0)
                     web = "https://vk.com/video" + owner + "_" + id;
@@ -906,6 +905,26 @@ public class VK4MENext extends MIDlet
         } catch (Exception e) {
             showText("Ошибка списка видео: " + e.toString());
         }
+    }
+
+    private String chooseNokiaVideoStream(Hashtable files) {
+        String stream = VKJson.getString(files, "mp4_240");
+        if (stream.length() == 0) stream = VKJson.getString(files, "mp4_144");
+        if (stream.length() == 0) stream = VKJson.getString(files, "mp4_360");
+        if (stream.length() == 0) stream = VKJson.getString(files, "mp4_480");
+        if (stream.length() == 0) stream = VKJson.getString(files, "mp4_720");
+        if (stream.length() == 0) stream = VKJson.getString(files, "mp4_1080");
+        return stream;
+    }
+
+    private String getNokiaVideoQuality(Hashtable files) {
+        if (VKJson.getString(files, "mp4_240").length() > 0) return "240";
+        if (VKJson.getString(files, "mp4_144").length() > 0) return "144";
+        if (VKJson.getString(files, "mp4_360").length() > 0) return "360";
+        if (VKJson.getString(files, "mp4_480").length() > 0) return "480";
+        if (VKJson.getString(files, "mp4_720").length() > 0) return "720";
+        if (VKJson.getString(files, "mp4_1080").length() > 0) return "1080";
+        return "";
     }
 
     private String formatVideoDuration(String value) {
@@ -950,9 +969,25 @@ public class VK4MENext extends MIDlet
                                 closeVideoPlayer();
                                 videoPlayer = player;
                                 videoControl = vc;
-                                videoPlayerForm = new Form("Видеоплеер VK");
+                                videoPlayerForm = new Form("Видео 240x320");
+                                int sourceWidth = vc.getSourceWidth();
+                                int sourceHeight = vc.getSourceHeight();
+                                int viewWidth = 220;
+                                int viewHeight = 180;
+                                if (sourceWidth > 0 && sourceHeight > 0) {
+                                    int scaledWidth = viewWidth;
+                                    int scaledHeight = (sourceHeight * scaledWidth) / sourceWidth;
+                                    if (scaledHeight > viewHeight) {
+                                        scaledHeight = viewHeight;
+                                        scaledWidth = (sourceWidth * scaledHeight) / sourceHeight;
+                                    }
+                                    if (scaledWidth < 1) scaledWidth = 1;
+                                    if (scaledHeight < 1) scaledHeight = 1;
+                                    vc.setDisplaySize(scaledWidth, scaledHeight);
+                                    ((Item)displayable).setPreferredSize(scaledWidth, scaledHeight);
+                                }
                                 videoPlayerForm.append((Item)displayable);
-                                videoPlayerForm.append(new StringItem(null, "Воспроизведение видео"));
+                                videoPlayerForm.append(new StringItem(null, "Автоподбор для экрана 240x320"));
                                 videoPlayerForm.addCommand(videoStopCommand);
                                 videoPlayerForm.addCommand(new Command("Назад", Command.BACK, 2));
                                 videoPlayerForm.setCommandListener(VK4MENext.this);
