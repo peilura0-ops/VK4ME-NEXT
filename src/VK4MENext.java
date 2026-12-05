@@ -123,6 +123,7 @@ public class VK4MENext extends MIDlet
     private Player videoPlayer;
     private VideoControl videoControl;
     private Form videoPlayerForm;
+    private Canvas videoDirectCanvas;
 
     private String currentMethod = null;
     private String token = "";
@@ -496,6 +497,17 @@ public class VK4MENext extends MIDlet
 
     public void commandAction(
             Command c, Displayable s) {
+
+        if (s == videoDirectCanvas) {
+            if (c == videoStopCommand) {
+                try { if (videoPlayer != null) videoPlayer.stop(); } catch (Exception ignored) { }
+            } else if (c.getCommandType() == Command.BACK) {
+                closeVideoPlayer();
+                if (videoList != null) display.setCurrent(videoList);
+                else showMenu();
+            }
+            return;
+        }
 
         if (s == photoViewerCanvas) {
             if (c == photoNextCommand) photoViewerCanvas.move(1);
@@ -960,66 +972,158 @@ public class VK4MENext extends MIDlet
             "Попробуй открыть страницу видеозаписи в браузере кнопкой «Открыть в браузере».");
     }
 
+    private class VideoOutputCanvas extends Canvas {
+        protected void paint(Graphics g) {
+            g.setColor(0x000000);
+            g.fillRect(0, 0, getWidth(), getHeight());
+            g.setColor(0xFFFFFF);
+            g.drawString("VK4ME VIDEO", 4, 4, Graphics.TOP | Graphics.LEFT);
+            g.drawString("5 — стоп   0 — назад", 4, getHeight() - 4,
+                Graphics.BOTTOM | Graphics.LEFT);
+        }
+        protected void keyPressed(int keyCode) {
+            int action = getGameAction(keyCode);
+            if (keyCode == KEY_NUM5 || action == FIRE) {
+                try {
+                    if (videoPlayer != null) videoPlayer.stop();
+                } catch (Exception ignored) { }
+            } else if (keyCode == KEY_NUM0 || keyCode == -7) {
+                closeVideoPlayer();
+                if (videoList != null) display.setCurrent(videoList);
+                else showMenu();
+            }
+        }
+    }
+
     private void playVideoStream(final String streamUrl) {
         showText("Подготавливаю видеопоток...");
         Thread worker = new Thread(new Runnable() {
             public void run() {
+                Player player = null;
                 try {
-                    final Player player = Manager.createPlayer(streamUrl);
+                    player = Manager.createPlayer(streamUrl);
                     player.realize();
-                    final Control control = player.getControl("VideoControl");
+                    Control control = player.getControl("VideoControl");
                     if (!(control instanceof VideoControl)) {
-                        player.close();
-                        throw new Exception("Телефон не предоставил VideoControl для этого формата.");
+                        throw new Exception("MMAPI не вернул VideoControl для этого потока.");
                     }
+                    final Player readyPlayer = player;
                     final VideoControl vc = (VideoControl)control;
-                    final Object displayable = vc.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
-                    if (!(displayable instanceof Item)) {
-                        player.close();
-                        throw new Exception("Видеодвижок не смог создать область вывода изображения.");
+                    Object gui = null;
+                    Exception guiFailure = null;
+                    try {
+                        gui = vc.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
+                    } catch (Exception e) {
+                        guiFailure = e;
                     }
+                    final Object guiDisplay = gui;
+                    if (guiDisplay instanceof Item) {
+                        display.callSerially(new Runnable() {
+                            public void run() {
+                                try {
+                                    closeVideoPlayer();
+                                    videoPlayer = readyPlayer;
+                                    videoControl = vc;
+                                    videoDirectCanvas = null;
+                                    videoPlayerForm = new Form("Видео VK");
+                                    int sourceWidth = vc.getSourceWidth();
+                                    int sourceHeight = vc.getSourceHeight();
+                                    int viewWidth = 220;
+                                    int viewHeight = 180;
+                                    if (sourceWidth > 0 && sourceHeight > 0) {
+                                        int scaledWidth = viewWidth;
+                                        int scaledHeight = (sourceHeight * scaledWidth) / sourceWidth;
+                                        if (scaledHeight > viewHeight) {
+                                            scaledHeight = viewHeight;
+                                            scaledWidth = (sourceWidth * scaledHeight) / sourceHeight;
+                                        }
+                                        if (scaledWidth < 1) scaledWidth = 1;
+                                        if (scaledHeight < 1) scaledHeight = 1;
+                                        vc.setDisplaySize(scaledWidth, scaledHeight);
+                                        ((Item)guiDisplay).setPreferredSize(scaledWidth, scaledHeight);
+                                    }
+                                    videoPlayerForm.append((Item)guiDisplay);
+                                    videoPlayerForm.append(new StringItem(null,
+                                        "Встроенный видеовывод · Nokia 240×320"));
+                                    videoPlayerForm.addCommand(videoStopCommand);
+                                    videoPlayerForm.addCommand(new Command("Назад", Command.BACK, 2));
+                                    videoPlayerForm.setCommandListener(VK4MENext.this);
+                                    vc.setVisible(true);
+                                    display.setCurrent(videoPlayerForm);
+                                    readyPlayer.start();
+                                } catch (Exception e) {
+                                    try { readyPlayer.close(); } catch (Exception ignored) { }
+                                    showText("Ошибка вывода видео: " + e.toString());
+                                }
+                            }
+                        });
+                        return;
+                    }
+
+                    final VideoOutputCanvas canvas = new VideoOutputCanvas();
+                    canvas.setFullScreenMode(true);
+                    canvas.addCommand(videoStopCommand);
+                    canvas.addCommand(new Command("Назад", Command.BACK, 2));
+                    canvas.setCommandListener(VK4MENext.this);
+                    vc.initDisplayMode(VideoControl.USE_DIRECT_VIDEO, canvas);
+                    int sw = vc.getSourceWidth();
+                    int sh = vc.getSourceHeight();
+                    if (sw > 0 && sh > 0) {
+                        int vw = canvas.getWidth();
+                        int vh = canvas.getHeight();
+                        if (vw < 1) vw = 220;
+                        if (vh < 1) vh = 280;
+                        int dw = vw;
+                        int dh = (sh * dw) / sw;
+                        if (dh > vh) {
+                            dh = vh;
+                            dw = (sw * dh) / sh;
+                        }
+                        if (dw < 1) dw = 1;
+                        if (dh < 1) dh = 1;
+                        vc.setDisplayLocation((vw - dw) / 2, (vh - dh) / 2);
+                        vc.setDisplaySize(dw, dh);
+                    }
+                    final Player directPlayer = readyPlayer;
+                    final VideoControl directControl = vc;
                     display.callSerially(new Runnable() {
                         public void run() {
                             try {
                                 closeVideoPlayer();
-                                videoPlayer = player;
-                                videoControl = vc;
-                                videoPlayerForm = new Form("Видео 240x320");
-                                int sourceWidth = vc.getSourceWidth();
-                                int sourceHeight = vc.getSourceHeight();
-                                int viewWidth = 220;
-                                int viewHeight = 180;
-                                if (sourceWidth > 0 && sourceHeight > 0) {
-                                    int scaledWidth = viewWidth;
-                                    int scaledHeight = (sourceHeight * scaledWidth) / sourceWidth;
-                                    if (scaledHeight > viewHeight) {
-                                        scaledHeight = viewHeight;
-                                        scaledWidth = (sourceWidth * scaledHeight) / sourceHeight;
-                                    }
-                                    if (scaledWidth < 1) scaledWidth = 1;
-                                    if (scaledHeight < 1) scaledHeight = 1;
-                                    vc.setDisplaySize(scaledWidth, scaledHeight);
-                                    ((Item)displayable).setPreferredSize(scaledWidth, scaledHeight);
-                                }
-                                videoPlayerForm.append((Item)displayable);
-                                videoPlayerForm.append(new StringItem(null, "Автоподбор для экрана 240x320"));
-                                videoPlayerForm.addCommand(videoStopCommand);
-                                videoPlayerForm.addCommand(new Command("Назад", Command.BACK, 2));
-                                videoPlayerForm.setCommandListener(VK4MENext.this);
-                                vc.setVisible(true);
-                                player.start();
-                                display.setCurrent(videoPlayerForm);
+                                videoPlayer = directPlayer;
+                                videoControl = directControl;
+                                videoPlayerForm = null;
+                                videoDirectCanvas = canvas;
+                                directControl.setVisible(true);
+                                display.setCurrent(canvas);
+                                directPlayer.start();
                             } catch (Exception e) {
-                                try { player.close(); } catch (Exception ignored) { }
-                                showText("Не удалось вывести видео: " + e.toString());
+                                try { directPlayer.close(); } catch (Exception ignored) { }
+                                showText("Прямой видеовывод не запустился: " + e.toString());
                             }
                         }
                     });
                 } catch (final Exception e) {
+                    if (player != null) {
+                        try { player.close(); } catch (Exception ignored) { }
+                    }
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Не удалось запустить видео на телефоне: " + e.toString() +
-                                "\n\nВозможно, формат или видеовывод не поддерживается. Можно открыть ролик в браузере.");
+                            String supported = "";
+                            try {
+                                String[] types = Manager.getSupportedContentTypes(null);
+                                if (types != null) {
+                                    for (int i = 0; i < types.length; i++) {
+                                        if (i > 0) supported += ", ";
+                                        supported += types[i];
+                                    }
+                                }
+                            } catch (Exception ignored) { }
+                            showText("Не удалось воспроизвести видео внутри VK4ME.\n\n" +
+                                "Причина: " + e.toString() +
+                                (supported.length() > 0 ? "\n\nФорматы, объявленные телефоном: " + supported : "") +
+                                "\n\nПроверь прямую ссылку и формат ролика. Если VK не выдаёт прямой поток, " +
+                                "можно открыть страницу видео в браузере.");
                         }
                     });
                 }
@@ -1047,6 +1151,7 @@ public class VK4MENext extends MIDlet
         videoControl = null;
         videoPlayer = null;
         videoPlayerForm = null;
+        videoDirectCanvas = null;
     }
 
     private void showGroupResults(String json, String method) {
