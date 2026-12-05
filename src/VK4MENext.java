@@ -1382,6 +1382,7 @@ public class VK4MENext extends MIDlet
             final Vector videoTargetLists = new Vector();
             final Vector audioLabelLists = new Vector();
             final Vector audioUrlLists = new Vector();
+            final Vector audioRefLists = new Vector();
             int limit = posts.size();
             if (limit > 10) limit = 10;
             for (int i = 0; i < limit; i++) {
@@ -1404,13 +1405,23 @@ public class VK4MENext extends MIDlet
                 Vector vt = new Vector(); Vector vu = new Vector();
                 collectFeedVideoData(post, vt, vu, 0);
                 videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
-                Vector al = new Vector(); Vector au = new Vector(); collectFeedAudioData(post, al, au, 0);
-                audioLabelLists.addElement(al); audioUrlLists.addElement(au);
+                Vector al = new Vector(); Vector au = new Vector(); Vector ar = new Vector(); collectFeedAudioData(post, al, au, ar, 0);
+                audioLabelLists.addElement(al); audioUrlLists.addElement(au); audioRefLists.addElement(ar);
             }
             showText(groupAppendMode ? "Загружаю следующие публикации сообщества..." : "Загружаю публикации сообщества...");
             Thread worker = new Thread(new Runnable() {
                 public void run() {
                     try {
+                        for (int i = 0; i < audioUrlLists.size(); i++) {
+                            Vector urls = (Vector)audioUrlLists.elementAt(i);
+                            Vector refs = (Vector)audioRefLists.elementAt(i);
+                            for (int j = 0; j < urls.size() && j < refs.size(); j++) {
+                                if (((String)urls.elementAt(j)).length() == 0) {
+                                    String resolved = resolveFeedAudioUrl((String)refs.elementAt(j));
+                                    if (resolved.length() > 0) urls.setElementAt(resolved, j);
+                                }
+                            }
+                        }
                         final Vector loadedImages = new Vector();
                         final Vector loadedVideoThumbs = new Vector();
                         for (int i = 0; i < photoUrls.size(); i++) {
@@ -2575,6 +2586,7 @@ public class VK4MENext extends MIDlet
                 final Vector videoTargetLists = new Vector();
                 final Vector audioLabelLists = new Vector();
                 final Vector audioUrlLists = new Vector();
+                final Vector audioRefLists = new Vector();
                 final Vector avatarUrls = new Vector();
                 try {
                     Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -2618,10 +2630,20 @@ public class VK4MENext extends MIDlet
                         Vector vt = new Vector(); Vector vu = new Vector();
                         collectFeedVideoData(post, vt, vu, 0);
                         videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
-                        Vector al = new Vector(); Vector au = new Vector(); collectFeedAudioData(post, al, au, 0);
-                        audioLabelLists.addElement(al); audioUrlLists.addElement(au);
+                        Vector al = new Vector(); Vector au = new Vector(); Vector ar = new Vector(); collectFeedAudioData(post, al, au, ar, 0);
+                        audioLabelLists.addElement(al); audioUrlLists.addElement(au); audioRefLists.addElement(ar);
                     }
 
+                    for (int i = 0; i < audioUrlLists.size(); i++) {
+                        Vector urls = (Vector)audioUrlLists.elementAt(i);
+                        Vector refs = (Vector)audioRefLists.elementAt(i);
+                        for (int j = 0; j < urls.size() && j < refs.size(); j++) {
+                            if (((String)urls.elementAt(j)).length() == 0) {
+                                String resolved = resolveFeedAudioUrl((String)refs.elementAt(j));
+                                if (resolved.length() > 0) urls.setElementAt(resolved, j);
+                            }
+                        }
+                    }
                     Vector loadedAvatars = new Vector();
                     for (int i = 0; i < avatarUrls.size(); i++) {
                         String avatarUrl = (String)avatarUrls.elementAt(i);
@@ -2720,7 +2742,7 @@ public class VK4MENext extends MIDlet
     }
 
 
-    private void collectFeedAudioData(Hashtable post, Vector labels, Vector urls, int depth) {
+    private void collectFeedAudioData(Hashtable post, Vector labels, Vector urls, Vector refs, int depth) {
         if (post == null || depth > 2 || labels.size() >= 4) return;
         Vector attachments = VKJson.getArray(post, "attachments");
         for (int i = 0; i < attachments.size() && labels.size() < 4; i++) {
@@ -2733,10 +2755,45 @@ public class VK4MENext extends MIDlet
             label += title.length() > 0 ? " — " + title : " — аудиозапись";
             labels.addElement(label);
             urls.addElement(VKJson.getString(audio, "url"));
+            String ownerId = VKJson.getString(audio, "owner_id");
+            String audioId = VKJson.getString(audio, "id");
+            refs.addElement(ownerId.length() > 0 && audioId.length() > 0 ? ownerId + "_" + audioId : "");
         }
         Vector copies = VKJson.getArray(post, "copy_history");
         for (int i = 0; i < copies.size() && labels.size() < 4; i++)
-            collectFeedAudioData(VKJson.asObject(copies.elementAt(i)), labels, urls, depth + 1);
+            collectFeedAudioData(VKJson.asObject(copies.elementAt(i)), labels, urls, refs, depth + 1);
+    }
+
+
+    private String resolveFeedAudioUrl(String audioRef) {
+        if (audioRef == null || audioRef.length() == 0 || token == null || token.length() == 0) return "";
+        HttpConnection con = null;
+        InputStream in = null;
+        try {
+            String requestUrl = API + "audio.getById?audios=" + encode(audioRef) +
+                "&access_token=" + encode(token) + "&v=" + VERSION;
+            con = (HttpConnection)Connector.open(requestUrl);
+            con.setRequestMethod(HttpConnection.GET);
+            con.setRequestProperty("User-Agent", "VK4ME-NEXT/0.4");
+            if (con.getResponseCode() != HttpConnection.HTTP_OK) return "";
+            in = con.openInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[512];
+            int count;
+            while ((count = in.read(buffer)) != -1 && out.size() < 65536) out.write(buffer, 0, count);
+            Hashtable root = VKJson.asObject(VKJson.parse(new String(out.toByteArray(), "UTF-8")));
+            if (VKJson.getObject(root, "error").size() > 0) return "";
+            Vector response = VKJson.getArray(root, "response");
+            if (response.size() == 0) return "";
+            Hashtable audio = VKJson.asObject(response.elementAt(0));
+            String url = VKJson.getString(audio, "url");
+            if (url.startsWith("https://") || url.startsWith("http://")) return url;
+        } catch (Exception ignored) {
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+            try { if (con != null) con.close(); } catch (Exception ignored) { }
+        }
+        return "";
     }
 
     private void appendFeedAudio(Form target, Vector labels, Vector urls) {
