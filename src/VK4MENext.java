@@ -85,7 +85,9 @@ public class VK4MENext extends MIDlet
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
-        newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);\n        voiceCommand = new Command("Отправить голосовое", Command.OK, 1);        openUserCommand = new Command("Профиль", Command.OK, 1);
+        newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
+        voiceCommand = new Command("Отправить голосовое", Command.OK, 1);
+        openUserCommand = new Command("Профиль", Command.OK, 1);
 
         if (token.length() == 0) {
             showLogin();
@@ -215,7 +217,17 @@ VK ограничивает доступ к аудио через API. Разд�
             sendMessage(peer, body, randomId);
             return;
         }
-        if (s == voiceForm && c == voiceCommand) {\n            String peer = voicePeerField.getString().trim();\n            String filePath = voicePathField.getString().trim();\n            if (peer.length() == 0 || filePath.length() == 0) {\n                showText("Укажи ID собеседника и путь к OGG-файлу.");\n                return;\n            }\n            sendVoiceFile(peer, filePath);\n            return;\n        }\n        if (s == searchForm && c == submitCommand) {
+        if (s == voiceForm && c == voiceCommand) {
+            String peer = voicePeerField.getString().trim();
+            String filePath = voicePathField.getString().trim();
+            if (peer.length() == 0 || filePath.length() == 0) {
+                showText("Укажи ID собеседника и путь к OGG-файлу.");
+                return;
+            }
+            sendVoiceFile(peer, filePath);
+            return;
+        }
+        if (s == searchForm && c == submitCommand) {
             String q = searchField.getString().trim();
             if (q.length() == 0) { showText("Введи имя или фамилию."); return; }
             request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
@@ -252,7 +264,11 @@ VK ограничивает доступ к аудио через API. Разд�
             requestPhotos();
             return;
         }
-        if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {\n            requestNews("newsfeed.get?filters=post&count=10&start_from=" + encode(newsNextFrom));\n            return;\n        }\n        if (s == viewer && c == nextPageCommand && pagedMethod != null) {
+        if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
+            requestNews("newsfeed.get?filters=post&count=10&start_from=" + encode(newsNextFrom));
+            return;
+        }
+        if (s == viewer && c == nextPageCommand && pagedMethod != null) {
             pageOffset += 50;
             request(pagedMethod + "&offset=" + pageOffset);
             return;
@@ -655,11 +671,8 @@ VK ограничивает доступ к аудио через API. Разд�
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Не удалось отправить голосовое сообщение:
-" +
-                                e.toString() + "
-
-Проверь путь, доступ к файлам и формат OGG Opus.");
+                            showText("Не удалось отправить голосовое сообщение:\\n" +
+                                e.toString() + "\\n\\nПроверь путь, доступ к файлам и формат OGG Opus.");
                         }
                     });
                 }
@@ -778,8 +791,7 @@ VK ограничивает доступ к аудио через API. Разд�
                     display.callSerially(new Runnable() {
                         public void run() {
                             newsNextFrom = "";
-                            showText("Ошибка загрузки новостей:
-" + error);
+                            showText("Ошибка загрузки новостей:\\n" + error);
                         }
                     });
                 } finally {
