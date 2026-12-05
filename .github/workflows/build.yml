@@ -2,7 +2,7 @@ name: Build VK4ME NEXT
 
 on:
   push:
-    branches: [main, vkid-direct-probe]
+    branches: [main, vkid-direct-probe, vkid-platform-probe-2]
   workflow_dispatch:
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
       - name: Compile MIDlet
         run: |
           mkdir -p build/classes
-          java -jar tools/ecj.jar -nowarn \
+          java -jar tools/ecj.jar -nowarn -encoding UTF-8 \
             -source 1.3 -target 1.1 \
             -bootclasspath tools/lib/cldcapi11.jar:tools/lib/midpapi20.jar \
             -classpath tools/lib/cldcapi11.jar:tools/lib/midpapi20.jar \
