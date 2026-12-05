@@ -213,7 +213,7 @@ public class VK4MENext extends MIDlet
             request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
             return;
         }
-        if (s == friendList && c == openUserCommand) {
+        if (s == friendList && c == nextPageCommand && pagedMethod != null) {\n            pageOffset += 50;\n            request(pagedMethod + "&offset=" + pageOffset);\n            return;\n        }\n        if (s == friendList && c == openUserCommand) {
             int selected = friendList.getSelectedIndex();
             if (selected >= 0 && selected < friendIds.size()) {
                 request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_100,city,status,bdate,online");
@@ -282,7 +282,7 @@ public class VK4MENext extends MIDlet
             }
             if (friendIds.size() == 0) { showText("Список друзей пуст или VK не вернул данные."); return; }
             friendList.setSelectCommand(openUserCommand);
-            friendList.addCommand(new Command("Назад", Command.BACK, 2));
+            friendList.addCommand(nextPageCommand);\n            friendList.addCommand(new Command("Назад", Command.BACK, 2));
             friendList.setCommandListener(this);
             display.setCurrent(friendList);
         } catch (Exception e) { showText("Ошибка списка друзей: " + e.toString()); }
@@ -623,7 +623,7 @@ public class VK4MENext extends MIDlet
 
         viewer.addCommand(backCommand);
         if (currentMethod != null) viewer.addCommand(refreshCommand);
-        if (pagedMethod != null && (currentMethod.indexOf("friends.get") == 0 || currentMethod.indexOf("photos.get") == 0)) viewer.addCommand(nextPageCommand);
+        if (pagedMethod != null && currentMethod != null && (currentMethod.indexOf("friends.get") == 0 || currentMethod.indexOf("photos.get") == 0)) viewer.addCommand(nextPageCommand);
         viewer.setCommandListener(this);
 
         display.setCurrent(viewer);
