@@ -174,6 +174,8 @@ public class VK4MENext extends MIDlet
             } else if (index == 7) {
                 request("users.get?fields=photo_100,city,status,bdate");
             } else if (index == 8) {
+                pageOffset = 0;
+                pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
                 requestPhotos();
             } else if (index == 9) {
                 showText("МУЗЫКА\\n\\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
@@ -323,8 +325,7 @@ public class VK4MENext extends MIDlet
     }
 
     private void requestPhotos() {
-        pageOffset = 0;
-        pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
+        if (pagedMethod == null) pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
         currentMethod = pagedMethod + "&offset=" + pageOffset;
         showText("Загружаю список фотографий...");
         final String method = currentMethod;
