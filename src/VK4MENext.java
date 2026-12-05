@@ -7,6 +7,8 @@ import javax.microedition.media.control.RecordControl;
 import java.io.*;
 import java.util.Hashtable;
 import java.util.Vector;
+import java.util.Timer;
+import java.util.TimerTask;
 
 public class VK4MENext extends MIDlet
         implements CommandListener, ItemCommandListener {
@@ -94,6 +96,10 @@ public class VK4MENext extends MIDlet
     private String newsNextFrom = "";
     private Form newsForm;
     private Vector feedPhotoImages = new Vector();
+    private Timer newsAutoTimer;
+    private TimerTask newsAutoTask;
+    private boolean newsRequestInProgress = false;
+    private static final long NEWS_REFRESH_INTERVAL = 10000L;
     private PhotoViewerCanvas photoViewerCanvas;
     private Command photoNextCommand;
     private Command photoPreviousCommand;
@@ -2038,9 +2044,12 @@ public class VK4MENext extends MIDlet
                             if (newsNextFrom.length() > 0) newsForm.addCommand(newsNextCommand);
                             newsForm.setCommandListener(VK4MENext.this);
                             display.setCurrent(newsForm);
+                            newsRequestInProgress = false;
+                            startNewsAutoRefresh();
                         }
                     });
                 } catch (Exception e) {
+                    newsRequestInProgress = false;
                     final String error = e.toString();
                     display.callSerially(new Runnable() {
                         public void run() {
@@ -2175,6 +2184,8 @@ public class VK4MENext extends MIDlet
     }
 
     private void requestNews(final String method) {
+        if (newsRequestInProgress) return;
+        newsRequestInProgress = true;
         currentMethod = method;
         showText("Загружаю ленту VK...");
         Thread worker = new Thread(new Runnable() {
@@ -2202,6 +2213,7 @@ public class VK4MENext extends MIDlet
                     final String error = e.toString();
                     final String retryMethod;
                     retryMethod = null;
+                    newsRequestInProgress = false;
                     display.callSerially(new Runnable() {
                         public void run() {
                             if (retryMethod != null) {
@@ -2418,10 +2430,47 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private void startNewsAutoRefresh() {
+        if (newsAutoTimer != null) return;
+        newsAutoTimer = new Timer();
+        newsAutoTask = new TimerTask() {
+            public void run() {
+                Displayable current = display.getCurrent();
+                boolean feedScreen = current == newsForm ||
+                    (current == viewer && currentMethod != null && currentMethod.indexOf("newsfeed.get") == 0) ||
+                    current == downloadForm;
+                if (!feedScreen) {
+                    stopNewsAutoRefresh();
+                    return;
+                }
+                if (current == newsForm && !newsRequestInProgress) {
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            if (display.getCurrent() == newsForm && !newsRequestInProgress) {
+                                newsNextFrom = "";
+                                requestNews("newsfeed.get?filters=post&count=5&extended=1");
+                            }
+                        }
+                    });
+                }
+            }
+        };
+        newsAutoTimer.scheduleAtFixedRate(newsAutoTask, NEWS_REFRESH_INTERVAL, NEWS_REFRESH_INTERVAL);
+    }
+
+    private void stopNewsAutoRefresh() {
+        if (newsAutoTask != null) newsAutoTask.cancel();
+        if (newsAutoTimer != null) newsAutoTimer.cancel();
+        newsAutoTask = null;
+        newsAutoTimer = null;
+    }
+
     public void pauseApp() {
+        stopNewsAutoRefresh();
     }
 
     public void destroyApp(boolean unconditional) {
+        stopNewsAutoRefresh();
         releaseVoiceRecorder();
     }
 }
