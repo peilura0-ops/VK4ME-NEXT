@@ -1862,7 +1862,7 @@ public class VK4MENext extends MIDlet
         protected int getMinContentWidth() { return 180; }
         protected int getMinContentHeight() { return 30; }
         protected int getPrefContentWidth(int height) { return 220; }
-        protected int getPrefContentHeight(int width) { return 18 + lines.size() * (textSizeMode == 2 ? 16 : 13); }
+        protected int getPrefContentHeight(int width) { return 18 + lines.size() * (textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13)); }
         protected void paint(Graphics g, int width, int height) {
             if (themeMode == 2) {
                 g.setColor(35,42,54);
@@ -1875,9 +1875,9 @@ public class VK4MENext extends MIDlet
             g.setColor(themeMode == 2 ? 80 : 0, themeMode == 2 ? 150 : 119, 255);
             g.fillRect(0,0,3,height);
             g.setColor(themeMode == 2 ? 235 : 44, themeMode == 2 ? 239 : 57, themeMode == 2 ? 245 : 72);
-            int fontStyle = textSizeMode == 2 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL;
+            int fontStyle = textSizeMode == 2 ? Font.SIZE_LARGE : (textSizeMode == 1 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL);
             g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,fontStyle));
-            int lineHeight = textSizeMode == 2 ? 16 : 13;
+            int lineHeight = textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13);
             for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),9,7+i*lineHeight,Graphics.TOP|Graphics.LEFT);
             g.setColor(themeMode == 2 ? 65 : 225,themeMode == 2 ? 75 : 231,themeMode == 2 ? 90 : 238);
             g.drawRoundRect(0,0,width-1,height-1,6,6);
