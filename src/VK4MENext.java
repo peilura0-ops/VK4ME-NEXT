@@ -35,6 +35,8 @@ public class VK4MENext extends MIDlet
     private Form sendForm;
     private Command submitCommand;
     private Command refreshCommand;
+    private Command newsNextCommand;
+    private String newsNextFrom = "";
     private String currentMethod = null;
     private String token = "";
 
@@ -78,6 +80,7 @@ public class VK4MENext extends MIDlet
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
+        newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
         openUserCommand = new Command("Профиль", Command.OK, 1);
 
         if (token.length() == 0) {
@@ -157,7 +160,8 @@ public class VK4MENext extends MIDlet
         if (s == menu && c == openCommand) {
             int index = menu.getSelectedIndex();
             if (index == 0) {
-                request("newsfeed.get?filters=post&count=10");
+                newsNextFrom = "";
+                requestNews("newsfeed.get?filters=post&count=10");
             } else if (index == 1) {
                 request("messages.getConversations?count=15");
             } else if (index == 2) {
@@ -244,7 +248,7 @@ public class VK4MENext extends MIDlet
             requestPhotos();
             return;
         }
-        if (s == viewer && c == nextPageCommand && pagedMethod != null) {
+        if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {\n            requestNews("newsfeed.get?filters=post&count=10&start_from=" + encode(newsNextFrom));\n            return;\n        }\n        if (s == viewer && c == nextPageCommand && pagedMethod != null) {
             pageOffset += 50;
             request(pagedMethod + "&offset=" + pageOffset);
             return;
@@ -567,6 +571,64 @@ public class VK4MENext extends MIDlet
         });
         worker.start();
     }
+    private void requestNews(final String method) {
+        currentMethod = method;
+        showText("Загружаю новости...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                HttpConnection con = null;
+                InputStream in = null;
+                try {
+                    String url = API + method + "&access_token=" +
+                        encode(token) + "&v=" + VERSION;
+                    con = (HttpConnection)Connector.open(url);
+                    con.setRequestMethod(HttpConnection.GET);
+                    int status = con.getResponseCode();
+                    if (status < 200 || status >= 300) {
+                        throw new IOException("HTTP " + status);
+                    }
+                    in = con.openInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[512];
+                    int count;
+                    int total = 0;
+                    while ((count = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, count);
+                        total += count;
+                        if (total >= 24000) break;
+                    }
+                    final String result = new String(out.toByteArray(), "UTF-8");
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            try {
+                                Hashtable root = VKJson.asObject(VKJson.parse(result));
+                                Hashtable response = VKJson.getObject(root, "response");
+                                newsNextFrom = VKJson.getString(response, "next_from");
+                            } catch (Exception ignored) {
+                                newsNextFrom = "";
+                            }
+                            showText(VKFormatter.format(method, result));
+                        }
+                    });
+                } catch (Exception e) {
+                    final String error = e.toString();
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            newsNextFrom = "";
+                            showText("Ошибка загрузки новостей:\\n" + error);
+                        }
+                    });
+                } finally {
+                    try {
+                        if (in != null) in.close();
+                        if (con != null) con.close();
+                    } catch (Exception ignored) { }
+                }
+            }
+        });
+        worker.start();
+    }
+
     private void request(final String method) {
         currentMethod = method;
         showText("Подключение к VK...\nЗагрузка...");
@@ -658,7 +720,7 @@ public class VK4MENext extends MIDlet
             "Назад", Command.BACK, 1);
 
         viewer.addCommand(backCommand);
-        if (currentMethod != null) viewer.addCommand(refreshCommand);
+        if (currentMethod != null) viewer.addCommand(refreshCommand);\n        if (currentMethod != null && currentMethod.indexOf("newsfeed.get") == 0 && newsNextFrom.length() > 0) viewer.addCommand(newsNextCommand);
         if (pagedMethod != null && currentMethod != null && (currentMethod.indexOf("friends.get") == 0 || currentMethod.indexOf("photos.get") == 0)) viewer.addCommand(nextPageCommand);
         viewer.setCommandListener(this);
 
