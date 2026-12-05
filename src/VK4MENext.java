@@ -1440,7 +1440,6 @@ public class VK4MENext extends MIDlet
         musicResumePosition = -1;
         musicDurationMicros = -1;
         musicAdvancePending = false;
-        musicCurrentUrl = url;
         if (musicStatus != null) musicStatus.setText("Подключение к аудио...");
         if (musicProgressGauge != null) musicProgressGauge.setValue(0);
         if (musicTimeLabel != null) musicTimeLabel.setText("00:00 / --:--");
