@@ -19,6 +19,11 @@ public class VK4MENext extends MIDlet
     private TextBox viewer;
     private Form loginForm;
     private Form profileForm;
+    private String currentProfileId = "";
+    private Command profilePhotosCommand;
+    private Command profileWallCommand;
+    private Command profileMessageCommand;
+    private Command profileFriendsCommand;
 
     private TextField tokenField;
     private TextField peerField;
@@ -132,6 +137,10 @@ public class VK4MENext extends MIDlet
         replyCommand = new Command("Ответить", Command.SCREEN, 2);
         openGroupCommand = new Command("Открыть сообщество", Command.OK, 1);
         avatarOpenCommand = new Command("Открыть аватар", Command.OK, 1);
+        profilePhotosCommand = new Command("Фотографии", Command.SCREEN, 2);
+        profileWallCommand = new Command("Стена", Command.SCREEN, 2);
+        profileMessageCommand = new Command("Написать", Command.SCREEN, 2);
+        profileFriendsCommand = new Command("Друзья", Command.SCREEN, 2);
         photoNextCommand = new Command("Следующее", Command.SCREEN, 2);
         photoPreviousCommand = new Command("Предыдущее", Command.SCREEN, 2);
         photoBackCommand = new Command("Назад", Command.BACK, 1);
@@ -435,7 +444,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 6) {
                 showSearchForm();
             } else if (index == 7) {
-                request("users.get?fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online");
+                request("users.get?fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             } else if (index == 8) {
                 pageOffset = 0;
                 pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
@@ -481,6 +490,26 @@ public class VK4MENext extends MIDlet
         }
         if (s == profileForm && c == avatarOpenCommand && currentAvatarUrl.length() > 0) {
             openAvatar(currentAvatarUrl);
+            return;
+        }
+        if (s == profileForm && c == profilePhotosCommand) {
+            pageOffset = 0;
+            pagedMethod = "photos.get?owner_id=" + encode(currentProfileId) + "&album_id=profile&count=20&photo_sizes=1";
+            requestPhotos();
+            return;
+        }
+        if (s == profileForm && c == profileWallCommand) {
+            request("wall.get?owner_id=" + encode(currentProfileId) + "&count=20&filter=owner");
+            return;
+        }
+        if (s == profileForm && c == profileMessageCommand) {
+            showSendForm(currentProfileId);
+            return;
+        }
+        if (s == profileForm && c == profileFriendsCommand) {
+            pageOffset = 0;
+            pagedMethod = "friends.get?user_id=" + encode(currentProfileId) + "&count=50&fields=first_name,last_name,city,online";
+            request(pagedMethod + "&offset=0");
             return;
         }
         if (s == viewer && c == replyCommand) {
@@ -551,14 +580,14 @@ public class VK4MENext extends MIDlet
         if (s == friendList && c == openUserCommand) {
             int selected = friendList.getSelectedIndex();
             if (selected >= 0 && selected < friendIds.size()) {
-                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online");
+                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             }
             return;
         }
         if (s == userList && c == openUserCommand) {
             int selected = userList.getSelectedIndex();
             if (selected >= 0 && selected < userIds.size()) {
-                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online");
+                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             }
             return;
         }
@@ -735,36 +764,97 @@ public class VK4MENext extends MIDlet
             Vector users = VKJson.getArray(VKJson.asObject(root.get("response")), "items");
             if (users.size() == 0 && root.get("response") instanceof Vector) users = VKJson.asArray(root.get("response"));
             if (users.size() == 0) { showText("VK не вернул профиль."); return; }
-            Hashtable user = VKJson.asObject(users.elementAt(0));
-            String name = VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
-            String id = VKJson.getString(user, "id");
+
+            final Hashtable user = VKJson.asObject(users.elementAt(0));
+            final String name = (VKJson.getString(user, "first_name") + " " +
+                VKJson.getString(user, "last_name")).trim();
+            final String id = VKJson.getString(user, "id");
             String photo = VKJson.getString(user, "photo_200_orig");
             if (photo.length() == 0) photo = VKJson.getString(user, "photo_200");
             if (photo.length() == 0) photo = VKJson.getString(user, "photo_100");
             currentAvatarUrl = photo;
+            currentProfileId = id;
+
+            final String avatarUrl = photo;
             final String city = VKJson.getString(VKJson.getObject(user, "city"), "title");
             final String status = VKJson.getString(user, "status");
             final String online = VKJson.getString(user, "online");
-            final String title = name;
-            final String userId = id;
-            showText("Загружаю аватар профиля...");
+            final String bdate = VKJson.getString(user, "bdate");
+            final String domain = VKJson.getString(user, "domain");
+            final String homeTown = VKJson.getString(user, "home_town");
+            final String site = VKJson.getString(user, "site");
+            final String about = VKJson.getString(user, "about");
+            final String activities = VKJson.getString(user, "activities");
+            final String interests = VKJson.getString(user, "interests");
+            final String books = VKJson.getString(user, "books");
+            final String movies = VKJson.getString(user, "movies");
+            final String music = VKJson.getString(user, "music");
+            final String relation = VKJson.getString(user, "relation");
+            final String followers = VKJson.getString(user, "followers_count");
+            final String canMessage = VKJson.getString(user, "can_write_private_message");
+            final String closed = VKJson.getString(user, "is_closed");
+            final String verified = VKJson.getString(user, "verified");
+            final Hashtable counters = VKJson.getObject(user, "counters");
+            final String friendsCount = VKJson.getString(counters, "friends");
+            final String photosCount = VKJson.getString(counters, "photos");
+            final String videosCount = VKJson.getString(counters, "videos");
+            final String groupsCount = VKJson.getString(counters, "groups");
+            final String audiosCount = VKJson.getString(counters, "audios");
+            final String lastSeen = VKJson.getString(VKJson.getObject(user, "last_seen"), "time");
+            final String platform = VKJson.getString(VKJson.getObject(user, "last_seen"), "platform");
+
+            showText("Загружаю профиль...");
             Thread worker = new Thread(new Runnable() {
                 public void run() {
                     Image avatar = null;
-                    try { if (currentAvatarUrl.length() > 0) avatar = downloadFeedImage(currentAvatarUrl); } catch (Exception ignored) { }
+                    try { if (avatarUrl.length() > 0) avatar = downloadFeedImage(avatarUrl); }
+                    catch (Exception ignored) { }
                     final Image loaded = avatar;
                     display.callSerially(new Runnable() {
                         public void run() {
-                            profileForm = new Form("Профиль VK");
-                            if (loaded != null) profileForm.append(new ImageItem(null, loaded, ImageItem.LAYOUT_CENTER, "Аватар недоступен"));
-                            else profileForm.append("[Аватар не загрузился]");
-                            profileForm.append(new StringItem("Имя", title));
-                            profileForm.append(new StringItem("ID", userId));
-                            if (city.length() > 0) profileForm.append(new StringItem("Город", city));
+                            profileForm = new Form(name.length() == 0 ? "Профиль VK" : name);
+                            profileForm.append(new StringItem(null, "VK  ·  ПРОФИЛЬ"));
+                            if (loaded != null) {
+                                ImageItem avatarItem = new ImageItem(null, loaded, ImageItem.LAYOUT_CENTER, "Аватар недоступен");
+                                avatarItem.setDefaultCommand(avatarOpenCommand);
+                                avatarItem.setItemCommandListener(VK4MENext.this);
+                                profileForm.append(avatarItem);
+                            } else {
+                                profileForm.append(new StringItem("Фотография", "Аватар недоступен"));
+                            }
+                            profileForm.append(new StringItem("Имя", name));
+                            profileForm.append(new StringItem("ID", "id" + id));
+                            if (domain.length() > 0) profileForm.append(new StringItem("Короткий адрес", "vk.com/" + domain));
+                            if ("1".equals(verified)) profileForm.append(new StringItem("Страница", "Подтверждённая"));
+                            profileForm.append(new StringItem("Сеть", "1".equals(online) ? "Сейчас онлайн" : "Не в сети"));
+                            if (lastSeen.length() > 0 && !"1".equals(online)) profileForm.append(new StringItem("Последний визит", lastSeen));
+                            if (platform.length() > 0 && "1".equals(online)) profileForm.append(new StringItem("Устройство", platform));
                             if (status.length() > 0) profileForm.append(new StringItem("Статус", status));
-                            profileForm.append(new StringItem("Статус сети", "1".equals(online) ? "В сети" : "Не в сети"));
-                            if (currentAvatarUrl.length() > 0) profileForm.addCommand(avatarOpenCommand);
-                            profileForm.addCommand(new Command("Назад", Command.BACK, 2));
+                            if (city.length() > 0) profileForm.append(new StringItem("Город", city));
+                            if (homeTown.length() > 0) profileForm.append(new StringItem("Родной город", homeTown));
+                            if (bdate.length() > 0) profileForm.append(new StringItem("День рождения", bdate));
+                            if (relation.length() > 0) profileForm.append(new StringItem("Семейное положение", relation));
+                            if (followers.length() > 0) profileForm.append(new StringItem("Подписчики", followers));
+                            if (friendsCount.length() > 0) profileForm.append(new StringItem("Друзья", friendsCount));
+                            if (photosCount.length() > 0) profileForm.append(new StringItem("Фотографии", photosCount));
+                            if (videosCount.length() > 0) profileForm.append(new StringItem("Видеозаписи", videosCount));
+                            if (audiosCount.length() > 0) profileForm.append(new StringItem("Аудиозаписи", audiosCount));
+                            if (groupsCount.length() > 0) profileForm.append(new StringItem("Сообщества", groupsCount));
+                            if (activities.length() > 0) profileForm.append(new StringItem("Деятельность", activities));
+                            if (interests.length() > 0) profileForm.append(new StringItem("Интересы", interests));
+                            if (music.length() > 0) profileForm.append(new StringItem("Любимая музыка", music));
+                            if (movies.length() > 0) profileForm.append(new StringItem("Любимые фильмы", movies));
+                            if (books.length() > 0) profileForm.append(new StringItem("Любимые книги", books));
+                            if (about.length() > 0) profileForm.append(new StringItem("О себе", about));
+                            if (site.length() > 0) profileForm.append(new StringItem("Сайт", site));
+                            if ("1".equals(closed)) profileForm.append(new StringItem("Приватность", "Закрытый профиль"));
+
+                            if (avatarUrl.length() > 0) profileForm.addCommand(avatarOpenCommand);
+                            profileForm.addCommand(profilePhotosCommand);
+                            profileForm.addCommand(profileWallCommand);
+                            profileForm.addCommand(profileFriendsCommand);
+                            if (!"0".equals(canMessage)) profileForm.addCommand(profileMessageCommand);
+                            profileForm.addCommand(new Command("Назад", Command.BACK, 3));
                             profileForm.setCommandListener(VK4MENext.this);
                             display.setCurrent(profileForm);
                         }
