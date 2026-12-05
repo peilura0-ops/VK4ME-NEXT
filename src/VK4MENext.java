@@ -128,6 +128,14 @@ public class VK4MENext extends MIDlet
     private VideoControl videoControl;
     private Form videoPlayerForm;
     private Canvas videoDirectCanvas;
+    private Form musicForm;
+    private TextField musicUrlField;
+    private StringItem musicStatus;
+    private Player musicPlayer;
+    private Command musicPlayCommand;
+    private Command musicPauseCommand;
+    private Command musicStopCommand;
+    private boolean musicPaused = false;
 
     private String currentMethod = null;
     private String token = "";
@@ -579,7 +587,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 11) {
                 showGroupSearchForm();
             } else if (index == 12) {
-                showText("МУЗЫКА\n\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
+                showMusicForm();
             } else if (index == 13) {
                 showVoiceForm();
             } else if (index == 14) {
@@ -593,6 +601,24 @@ public class VK4MENext extends MIDlet
             return;
         }
 
+        if (s == musicForm) {
+            if (c == musicPlayCommand) {
+                String url = musicUrlField.getString().trim();
+                if (url.length() == 0 || !(url.startsWith("http://") || url.startsWith("https://"))) musicStatus.setText("Укажи прямую HTTP/HTTPS-ссылку на аудиофайл.");
+                else playMusicStream(url);
+                return;
+            }
+            if (c == musicPauseCommand) {
+                try { if (musicPlayer != null && !musicPaused) { musicPlayer.stop(); musicPaused = true; musicStatus.setText("Пауза"); } else if (musicPlayer != null && musicPaused) { musicPlayer.start(); musicPaused = false; musicStatus.setText("Воспроизведение"); } }
+                catch (Exception e) { musicStatus.setText("Ошибка: " + e.toString()); }
+                return;
+            }
+            if (c == musicStopCommand || c.getCommandType() == Command.BACK) {
+                closeMusicPlayer();
+                if (c == musicStopCommand) musicStatus.setText("Остановлено"); else showMenu();
+                return;
+            }
+        }
         if (s == videoList && c == openVideoCommand) {
             int selected = videoList.getSelectedIndex();
             if (selected >= 0 && selected < videoStreamUrls.size()) {
@@ -1068,6 +1094,43 @@ public class VK4MENext extends MIDlet
         player.realize();
         player.prefetch();
         player.addPlayerListener(new VideoEventHandler());
+    }
+
+
+    private void showMusicForm() {
+        musicForm = new Form("Музыка VK4ME");
+        appendVKHeader(musicForm, "Музыкальный плеер");
+        musicForm.append(new StringItem(null, "Встроенное воспроизведение прямых HTTP/HTTPS-ссылок на аудиофайлы. Вставь прямую ссылку и нажми «Воспроизвести»."));
+        musicUrlField = new TextField("Адрес аудио:", "", 1000, TextField.URL);
+        musicForm.append(musicUrlField);
+        musicStatus = new StringItem("Статус:", "Ожидание");
+        musicForm.append(musicStatus);
+        musicPlayCommand = new Command("Воспроизвести", Command.OK, 1);
+        musicPauseCommand = new Command("Пауза / продолжить", Command.SCREEN, 2);
+        musicStopCommand = new Command("Стоп", Command.STOP, 3);
+        musicForm.addCommand(musicPlayCommand); musicForm.addCommand(musicPauseCommand); musicForm.addCommand(musicStopCommand);
+        musicForm.addCommand(new Command("Назад", Command.BACK, 4));
+        musicForm.setCommandListener(this); display.setCurrent(musicForm);
+    }
+    private void playMusicStream(final String url) {
+        closeMusicPlayer(); musicStatus.setText("Подключение к аудио...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final Player player = Manager.createPlayer(url);
+                    player.realize(); player.prefetch(); player.start();
+                    musicPlayer = player; musicPaused = false;
+                    display.callSerially(new Runnable() { public void run() { musicStatus.setText("Воспроизводится"); if (musicForm != null) display.setCurrent(musicForm); }});
+                } catch (final Exception e) {
+                    display.callSerially(new Runnable() { public void run() { musicStatus.setText("Ошибка воспроизведения: " + e.toString()); }});
+                }
+            }
+        });
+        worker.start();
+    }
+    private void closeMusicPlayer() {
+        try { if (musicPlayer != null) { musicPlayer.stop(); musicPlayer.close(); } } catch (Exception ignored) { }
+        musicPlayer = null; musicPaused = false;
     }
 
     private void playVideoStream(final String streamUrl) {
