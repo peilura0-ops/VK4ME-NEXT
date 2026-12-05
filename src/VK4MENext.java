@@ -34,6 +34,7 @@ public class VK4MENext extends MIDlet
         "Фотографии",
         "Музыка",
         "Проверка VK ID",
+        "Проверка браузера",
         "Настройки",
         "Выход"
     };
@@ -57,7 +58,7 @@ public class VK4MENext extends MIDlet
     }
 
     private void showLogin() {
-        loginForm = new Form("VK4ME NEXT 0.3");
+        loginForm = new Form("VK4ME NEXT 0.3.1");
 
         loginForm.append(
             "VK4ME NEXT\n\n" +
@@ -84,7 +85,7 @@ public class VK4MENext extends MIDlet
 
     private void showMenu() {
         menu = new List(
-            "VK4ME NEXT 0.3",
+            "VK4ME NEXT 0.3.1",
             Choice.IMPLICIT);
 
         for (int i = 0; i < ITEMS.length; i++) {
@@ -143,6 +144,8 @@ public class VK4MENext extends MIDlet
             } else if (index == 6) {
                 showText(VKIDCapabilities.report());
             } else if (index == 7) {
+                launchBrowserTest();
+            } else if (index == 8) {
                 showLogin();
             } else {
                 destroyApp(true);
@@ -153,6 +156,22 @@ public class VK4MENext extends MIDlet
 
         if (c == backCommand) {
             showMenu();
+        }
+    }
+
+    private void launchBrowserTest() {
+        try {
+            boolean exit = platformRequest("https://id.vk.ru/");
+            showText(
+                "ЗАПУСК БРАУЗЕРА\n\n" +
+                "Запрос открытия VK ID передан системе.\n" +
+                "После проверки вернись в VK4ME кнопкой Назад.\n\n" +
+                "Этот тест не проверяет автоматический возврат.\n" +
+                "Результат platformRequest: " + exit);
+        } catch (ConnectionNotFoundException e) {
+            showText("Браузер не открылся.\n\n" + e.toString());
+        } catch (Exception e) {
+            showText("Ошибка запуска браузера:\n" + e.toString());
         }
     }
 
@@ -231,7 +250,7 @@ public class VK4MENext extends MIDlet
 
     private void showText(String text) {
         viewer = new TextBox(
-            "VK4ME NEXT 0.3",
+            "VK4ME NEXT 0.3.1",
             text,
             12000,
             TextField.ANY);
