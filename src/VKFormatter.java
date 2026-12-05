@@ -139,6 +139,16 @@ public final class VKFormatter {
             out.append("От: ").append(from).append("\n");
             if (date.length() > 0) out.append("Дата: ").append(date).append("\n");
             out.append(text.length() == 0 ? "[вложение или пустое сообщение]" : limit(text, 650));
+            Vector attachments = VKJson.getArray(message, "attachments");
+            if (attachments.size() > 0) {
+                out.append("\nВложения: ");
+                for (int j = 0; j < attachments.size(); j++) {
+                    Hashtable attachment = VKJson.asObject(attachments.elementAt(j));
+                    String type = VKJson.getString(attachment, "type");
+                    if (j > 0) out.append(", ");
+                    out.append(type.length() == 0 ? "файл" : type);
+                }
+            }
             out.append("\n\n");
         }
         if (items.size() == 0) out.append("История пуста или недоступна.");
@@ -190,6 +200,13 @@ public final class VKFormatter {
 
         String birthday = VKJson.getString(user, "bdate");
         if (birthday.length() > 0) out.append("День рождения: ").append(birthday).append("\n");
+
+        String online = VKJson.getString(user, "online");
+        if ("1".equals(online)) out.append("Статус: онлайн\n");
+        else if ("0".equals(online)) out.append("Статус: не в сети\n");
+
+        String photo = VKJson.getString(user, "photo_100");
+        if (photo.length() > 0) out.append("\nАватар: доступен (photo_100)\n");
 
         return out.toString();
     }
