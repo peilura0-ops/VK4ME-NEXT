@@ -152,6 +152,9 @@ public class VK4MENext extends MIDlet
     private static final String PREF_STORE = "VK4ME_PREFS";
     private int feedPostCount = 10;
     private int feedPhotoLimit = 2;
+    private int themeMode = 0; // 0 VK blue, 1 light, 2 dark
+    private int textSizeMode = 0; // 0 small, 1 medium, 2 large
+    private int imageQuality = 1; // 0 low, 1 normal, 2 high
 
     private Command openCommand;
     private Command backCommand;
@@ -1819,8 +1822,11 @@ public class VK4MENext extends MIDlet
         protected int getPrefContentWidth(int height) { return 220; }
         protected int getPrefContentHeight(int width) { return 42; }
         protected void paint(Graphics g, int width, int height) {
-            g.setColor(0,119,255); g.fillRoundRect(0,0,width,height,7,7);
-            g.setColor(255,255,255);
+            g.setColor(themeMode == 2 ? 35 : (themeMode == 1 ? 238 : 0),
+                themeMode == 2 ? 42 : (themeMode == 1 ? 242 : 119),
+                themeMode == 2 ? 54 : (themeMode == 1 ? 246 : 255));
+            g.fillRoundRect(0,0,width,height,7,7);
+            g.setColor(themeMode == 1 ? 35 : 255);
             g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_MEDIUM));
             String title = heading;
             while (g.getFont().stringWidth(title) > width - 18 && title.length() > 3) title = title.substring(0,title.length()-1);
@@ -1835,7 +1841,7 @@ public class VK4MENext extends MIDlet
         VKCardItem(String value) {
             super("Публикация");
             String text = value == null ? "" : value;
-            int max = 29;
+            int max = textSizeMode == 2 ? 22 : (textSizeMode == 1 ? 26 : 29);
             int start = 0;
             while (start < text.length()) {
                 int end = text.indexOf('\n', start);
@@ -1856,14 +1862,25 @@ public class VK4MENext extends MIDlet
         protected int getMinContentWidth() { return 180; }
         protected int getMinContentHeight() { return 30; }
         protected int getPrefContentWidth(int height) { return 220; }
-        protected int getPrefContentHeight(int width) { return 18 + lines.size() * 13; }
+        protected int getPrefContentHeight(int width) { return 18 + lines.size() * (textSizeMode == 2 ? 16 : 13); }
         protected void paint(Graphics g, int width, int height) {
-            g.setColor(255,255,255); g.fillRoundRect(0,0,width,height,6,6);
-            g.setColor(0,119,255); g.fillRect(0,0,3,height);
-            g.setColor(44,57,72);
-            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
-            for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),9,7+i*13,Graphics.TOP|Graphics.LEFT);
-            g.setColor(225,231,238); g.drawRoundRect(0,0,width-1,height-1,6,6);
+            if (themeMode == 2) {
+                g.setColor(35,42,54);
+            } else if (themeMode == 1) {
+                g.setColor(248,249,251);
+            } else {
+                g.setColor(255,255,255);
+            }
+            g.fillRoundRect(0,0,width,height,6,6);
+            g.setColor(themeMode == 2 ? 80 : 0, themeMode == 2 ? 150 : 119, 255);
+            g.fillRect(0,0,3,height);
+            g.setColor(themeMode == 2 ? 235 : 44, themeMode == 2 ? 239 : 57, themeMode == 2 ? 245 : 72);
+            int fontStyle = textSizeMode == 2 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL;
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,fontStyle));
+            int lineHeight = textSizeMode == 2 ? 16 : 13;
+            for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),9,7+i*lineHeight,Graphics.TOP|Graphics.LEFT);
+            g.setColor(themeMode == 2 ? 65 : 225,themeMode == 2 ? 75 : 231,themeMode == 2 ? 90 : 238);
+            g.drawRoundRect(0,0,width-1,height-1,6,6);
         }
     }
 
@@ -2769,7 +2786,25 @@ public class VK4MENext extends MIDlet
         photoCount.setSelectedIndex(feedPhotoLimit == 0 ? 0 : (feedPhotoLimit == 1 ? 1 : 2), true);
         settings.append(postCount);
         settings.append(photoCount);
-        settings.append("Меньше публикаций и фотографий ускоряют загрузку и экономят трафик.");
+        final ChoiceGroup themeChoice = new ChoiceGroup("Тема оформления", Choice.POPUP);
+        themeChoice.append("Синяя VK", null);
+        themeChoice.append("Светлая", null);
+        themeChoice.append("Тёмная", null);
+        themeChoice.setSelectedIndex(themeMode, true);
+        final ChoiceGroup textChoice = new ChoiceGroup("Размер текста публикаций", Choice.POPUP);
+        textChoice.append("Маленький", null);
+        textChoice.append("Средний", null);
+        textChoice.append("Крупный", null);
+        textChoice.setSelectedIndex(textSizeMode, true);
+        final ChoiceGroup qualityChoice = new ChoiceGroup("Качество фотографий", Choice.POPUP);
+        qualityChoice.append("Экономное — 120 px", null);
+        qualityChoice.append("Обычное — 180 px", null);
+        qualityChoice.append("Высокое — 220 px", null);
+        qualityChoice.setSelectedIndex(imageQuality, true);
+        settings.append(themeChoice);
+        settings.append(textChoice);
+        settings.append(qualityChoice);
+        settings.append("Меньше публикаций и низкое качество экономят трафик. Изменения оформления применяются к новым экранам.");
         final Command save = new Command("Сохранить", Command.OK, 1);
         final Command change = new Command("Сменить токен", Command.SCREEN, 2);
         final Command back = new Command("Назад", Command.BACK, 3);
@@ -2783,9 +2818,15 @@ public class VK4MENext extends MIDlet
                     feedPostCount = p == 0 ? 5 : (p == 2 ? 20 : 10);
                     int f = photoCount.getSelectedIndex();
                     feedPhotoLimit = f == 0 ? 0 : (f == 1 ? 1 : 2);
+                    themeMode = themeChoice.getSelectedIndex();
+                    textSizeMode = textChoice.getSelectedIndex();
+                    imageQuality = qualityChoice.getSelectedIndex();
                     if (savePreferences()) {
                         showText("Настройки сохранены.\\nПубликаций: " + feedPostCount +
-                            "\\nФото на публикацию: " + feedPhotoLimit);
+                            "\\nФото на публикацию: " + feedPhotoLimit +
+                            "\\nТема: " + themeChoice.getString(themeMode) +
+                            "\\nРазмер текста: " + textChoice.getString(textSizeMode) +
+                            "\\nКачество фото: " + qualityChoice.getString(imageQuality));
                     } else {
                         showText("Не удалось сохранить настройки.");
                     }
@@ -2813,6 +2854,15 @@ public class VK4MENext extends MIDlet
                     int photos = Integer.parseInt(value.substring(comma + 1));
                     if (posts == 5 || posts == 10 || posts == 20) feedPostCount = posts;
                     if (photos >= 0 && photos <= 2) feedPhotoLimit = photos;
+                    int second = value.indexOf(',', comma + 1);
+                    if (second > comma) {
+                        themeMode = parsePreference(value.substring(comma + 1, second), 0, 2, 0);
+                        int third = value.indexOf(',', second + 1);
+                        if (third > second) {
+                            textSizeMode = parsePreference(value.substring(second + 1, third), 0, 2, 0);
+                            imageQuality = parsePreference(value.substring(third + 1), 0, 2, 1);
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -2821,11 +2871,21 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private int parsePreference(String value, int min, int max, int fallback) {
+        try {
+            int parsed = Integer.parseInt(value);
+            return parsed >= min && parsed <= max ? parsed : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
     private boolean savePreferences() {
         RecordStore store = null;
         try {
             store = RecordStore.openRecordStore(PREF_STORE, true);
-            byte[] data = (feedPostCount + "," + feedPhotoLimit).getBytes("UTF-8");
+            byte[] data = (feedPostCount + "," + feedPhotoLimit + "," + themeMode +
+                "," + textSizeMode + "," + imageQuality).getBytes("UTF-8");
             if (store.getNumRecords() > 0) store.setRecord(1, data, 0, data.length);
             else store.addRecord(data, 0, data.length);
             return true;
@@ -3157,7 +3217,8 @@ public class VK4MENext extends MIDlet
             byte[] data = downloadBytesWithRetry(url, "Фото в ленте");
             if (data.length == 0) return null;
             Image decoded = Image.createImage(data, 0, data.length);
-            return scaleFeedImage(decoded, 220, 220);
+            int maxImageSide = imageQuality == 0 ? 120 : (imageQuality == 1 ? 180 : 220);
+            return scaleFeedImage(decoded, maxImageSide, maxImageSide);
         } catch (Exception e) {
             return null;
         } finally {
