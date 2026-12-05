@@ -21,6 +21,8 @@ public class VK4MENext extends MIDlet
     private Form searchForm;
     private List photoList;
     private List userList;
+    private List friendList;
+    private Vector friendIds = new Vector();
     private Vector userIds = new Vector();
     private Command openUserCommand;
     private Vector photoUrls = new Vector();
@@ -161,7 +163,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 4) {
                 showPeerForm(true);
             } else if (index == 5) {
-                request("friends.get?count=50&fields=first_name,last_name");
+                request("friends.get?count=50&fields=first_name,last_name,city,online");
             } else if (index == 6) {
                 showSearchForm();
             } else if (index == 7) {
@@ -204,6 +206,13 @@ public class VK4MENext extends MIDlet
             request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
             return;
         }
+        if (s == friendList && c == openUserCommand) {
+            int selected = friendList.getSelectedIndex();
+            if (selected >= 0 && selected < friendIds.size()) {
+                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_100,city,status,bdate,online");
+            }
+            return;
+        }
         if (s == userList && c == openUserCommand) {
             int selected = userList.getSelectedIndex();
             if (selected >= 0 && selected < userIds.size()) {
@@ -231,6 +240,36 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private void showFriendResults(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) { showText(VKFormatter.format("friends.get", json)); return; }
+            Object response = root.get("response");
+            Vector items;
+            if (response instanceof Hashtable) items = VKJson.getArray(VKJson.asObject(response), "items");
+            else items = VKJson.asArray(response);
+            friendIds.removeAllElements();
+            friendList = new List("Мои друзья", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable user = VKJson.asObject(items.elementAt(i));
+                String id = VKJson.getString(user, "id");
+                if (id.length() == 0) continue;
+                String name = VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
+                String city = VKJson.getString(VKJson.getObject(user, "city"), "title");
+                String online = VKJson.getString(user, "online");
+                if (city.length() > 0) name += " / " + city;
+                if ("1".equals(online)) name += " [онлайн]";
+                friendIds.addElement(id);
+                friendList.append(name, null);
+            }
+            if (friendIds.size() == 0) { showText("Список друзей пуст или VK не вернул данные."); return; }
+            friendList.setSelectCommand(openUserCommand);
+            friendList.addCommand(new Command("Назад", Command.BACK, 2));
+            friendList.setCommandListener(this);
+            display.setCurrent(friendList);
+        } catch (Exception e) { showText("Ошибка списка друзей: " + e.toString()); }
+    }
     private void showUserSearchResults(String json) {
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -523,6 +562,8 @@ public class VK4MENext extends MIDlet
                         public void run() {
                             if (method.indexOf("users.search") == 0) {
                                 showUserSearchResults(result);
+                            } else if (method.indexOf("friends.get") == 0) {
+                                showFriendResults(result);
                             } else {
                                 showText(VKFormatter.format(method, result));
                             }
