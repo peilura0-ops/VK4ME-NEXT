@@ -15,6 +15,7 @@ public class VK4MENext extends MIDlet implements CommandListener {
     private TextField streamField;
     private StringItem playerStatus;
     private String token = "";
+    private String currentTitle = "Новости";
     private Command openCommand, backCommand, saveCommand, exitCommand;
     private Command drawerCommand, playCommand, stopCommand;
     private AudioEngine audio;
@@ -102,11 +103,11 @@ public class VK4MENext extends MIDlet implements CommandListener {
     }
 
     private void openItem(int index) {
-        if (index == 0) request("newsfeed.get?filters=post&count=10");
-        else if (index == 1) request("messages.getConversations?count=15");
-        else if (index == 2) request("friends.get?count=50&fields=first_name,last_name");
-        else if (index == 3) request("users.get?fields=photo_100,city");
-        else if (index == 4) request("photos.get?album_id=profile&count=20");
+        if (index == 0) { currentTitle = "Новости"; request("newsfeed.get?filters=post&count=10"); }
+        else if (index == 1) { currentTitle = "Сообщения"; request("messages.getConversations?count=15"); }
+        else if (index == 2) { currentTitle = "Друзья"; request("friends.get?count=50&fields=first_name,last_name"); }
+        else if (index == 3) { currentTitle = "Мой профиль"; request("users.get?fields=photo_100,city"); }
+        else if (index == 4) { currentTitle = "Фотографии"; request("photos.get?album_id=profile&count=20"); }
         else if (index == 5) showMusic();
         else if (index == 6) showSettings();
         else { if (audio != null) audio.stop(); destroyApp(true); notifyDestroyed(); }
@@ -189,7 +190,7 @@ public class VK4MENext extends MIDlet implements CommandListener {
     }
 
     private void showText(String text) {
-        viewer = new TextBox("Новости", text, 12000, TextField.ANY);
+        viewer = new TextBox(currentTitle, text, 12000, TextField.ANY);
         viewer.addCommand(drawerCommand);
         viewer.addCommand(backCommand);
         viewer.addCommand(exitCommand);
