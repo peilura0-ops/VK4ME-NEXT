@@ -141,6 +141,7 @@ public class VK4MENext extends MIDlet
     private Command musicPauseCommand;
     private Command musicStopCommand;
     private boolean musicPaused = false;
+    private long musicResumePosition = -1;
     private List musicList;
     private Vector musicTrackLabels = new Vector();
     private Vector musicTrackUrls = new Vector();
@@ -783,8 +784,27 @@ public class VK4MENext extends MIDlet
                 return;
             }
             if (c == musicPauseCommand) {
-                try { if (musicPlayer != null && !musicPaused) { musicPlayer.stop(); musicPaused = true; musicStatus.setText("Пауза"); } else if (musicPlayer != null && musicPaused) { musicPlayer.start(); musicPaused = false; musicStatus.setText("Воспроизведение"); } }
-                catch (Exception e) { musicStatus.setText("Ошибка: " + e.toString()); }
+                if (musicPlayer == null) {
+                    musicStatus.setText("Сначала выбери трек");
+                } else if (!musicPaused) {
+                    try {
+                        musicResumePosition = musicPlayer.getMediaTime();
+                        musicPlayer.stop();
+                        musicPaused = true;
+                        musicStatus.setText("Пауза");
+                    } catch (Exception e) {
+                        musicStatus.setText("Не удалось поставить на паузу: " + e.toString());
+                    }
+                } else {
+                    try {
+                        if (musicResumePosition >= 0) musicPlayer.setMediaTime(musicResumePosition);
+                        musicPlayer.start();
+                        musicPaused = false;
+                        musicStatus.setText("Воспроизведение");
+                    } catch (Exception e) {
+                        musicStatus.setText("Не удалось продолжить: " + e.toString());
+                    }
+                }
                 return;
             }
             if (c == musicStopCommand || c.getCommandType() == Command.BACK) {
@@ -1402,7 +1422,7 @@ public class VK4MENext extends MIDlet
     }
     private void closeMusicPlayer() {
         try { if (musicPlayer != null) { musicPlayer.stop(); musicPlayer.close(); } } catch (Exception ignored) { }
-        musicPlayer = null; musicPaused = false;
+        musicPlayer = null; musicPaused = false; musicResumePosition = -1;
     }
 
     private void openVideoInCorePlayer(String streamUrl) {

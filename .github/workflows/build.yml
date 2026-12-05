@@ -62,6 +62,8 @@ jobs:
               void addPlayerListener(PlayerListener listener);
               void start() throws MediaException;
               void stop() throws MediaException;
+              long getMediaTime();
+              long setMediaTime(long now) throws MediaException;
               void close();
           }
           EOF
@@ -125,6 +127,7 @@ jobs:
 
       - name: Preverify MIDlet for Java ME
         run: |
+          cp -R resources/. build/classes/
           jar cf build/raw.jar -C build/classes .
           bash tools/proguard/proguard-7.8.2/bin/proguard.sh \
             -injars build/raw.jar \
