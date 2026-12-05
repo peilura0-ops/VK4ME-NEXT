@@ -28,6 +28,9 @@ public class VK4MENext extends MIDlet
     private Vector photoUrls = new Vector();
     private Vector photoLabels = new Vector();
     private Command photoOpenCommand;
+    private Command nextPageCommand;
+    private int pageOffset = 0;
+    private String pagedMethod = null;
     private Form peerForm;
     private Form sendForm;
     private Command submitCommand;
@@ -74,6 +77,7 @@ public class VK4MENext extends MIDlet
         submitCommand = new Command("Продолжить", Command.OK, 1);
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
+        nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
         openUserCommand = new Command("Профиль", Command.OK, 1);
 
         if (token.length() == 0) {
@@ -163,7 +167,8 @@ public class VK4MENext extends MIDlet
             } else if (index == 4) {
                 showPeerForm(true);
             } else if (index == 5) {
-                request("friends.get?count=50&fields=first_name,last_name,city,online");
+                pageOffset = 0; pagedMethod = "friends.get?count=50&fields=first_name,last_name,city,online";
+                request(pagedMethod + "&offset=0");
             } else if (index == 6) {
                 showSearchForm();
             } else if (index == 7) {
@@ -225,6 +230,11 @@ public class VK4MENext extends MIDlet
             if (selected >= 0 && selected < photoUrls.size()) {
                 openPhoto((String)photoUrls.elementAt(selected));
             }
+            return;
+        }
+        if (s == viewer && c == nextPageCommand && pagedMethod != null) {
+            pageOffset += 50;
+            request(pagedMethod + "&offset=" + pageOffset);
             return;
         }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
@@ -308,7 +318,9 @@ public class VK4MENext extends MIDlet
     }
 
     private void requestPhotos() {
-        currentMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
+        pageOffset = 0;
+        pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
+        currentMethod = pagedMethod + "&offset=0";
         showText("Загружаю список фотографий...");
         final String method = currentMethod;
         Thread worker = new Thread(new Runnable() {
@@ -564,6 +576,9 @@ public class VK4MENext extends MIDlet
                                 showUserSearchResults(result);
                             } else if (method.indexOf("friends.get") == 0) {
                                 showFriendResults(result);
+                            } else if (method.indexOf("messages.getHistory") == 0) {
+                                showHistoryAttachments(result);
+                                showText(VKFormatter.format(method, result));
                             } else {
                                 showText(VKFormatter.format(method, result));
                             }
@@ -604,6 +619,7 @@ public class VK4MENext extends MIDlet
 
         viewer.addCommand(backCommand);
         if (currentMethod != null) viewer.addCommand(refreshCommand);
+        if (pagedMethod != null && (currentMethod.indexOf("friends.get") == 0 || currentMethod.indexOf("photos.get") == 0)) viewer.addCommand(nextPageCommand);
         viewer.setCommandListener(this);
 
         display.setCurrent(viewer);
