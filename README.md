@@ -87,3 +87,8 @@ public class VK4MENext extends MIDlet
     public void destroyApp(boolean unconditional) {
     }
 }
+
+
+## Photo-rich news feed (0.4)
+
+The news screen renders post text, author information, engagement counts and inline photo attachments. Image downloads are capped per item and per page to fit Java ME device memory.
