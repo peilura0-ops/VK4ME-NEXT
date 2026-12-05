@@ -2,6 +2,8 @@ import javax.microedition.midlet.*;
 import javax.microedition.lcdui.*;
 import javax.microedition.io.*;
 import javax.microedition.rms.*;
+import javax.microedition.media.*;
+import javax.microedition.media.control.RecordControl;
 import java.io.*;
 import java.util.Hashtable;
 import java.util.Vector;
@@ -22,6 +24,11 @@ public class VK4MENext extends MIDlet
     private TextField voicePathField;
     private Form voiceForm;
     private Command voiceCommand;
+    private Command recordStartCommand;
+    private Command recordStopCommand;
+    private Player voiceRecorder;
+    private RecordControl voiceRecordControl;
+    private ByteArrayOutputStream recordedVoice;
     private Form searchForm;
     private List photoList;
     private List userList;
@@ -86,7 +93,9 @@ public class VK4MENext extends MIDlet
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
         newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
-        voiceCommand = new Command("Отправить голосовое", Command.OK, 1);
+        voiceCommand = new Command("Отправить файл", Command.OK, 1);
+        recordStartCommand = new Command("Начать запись", Command.SCREEN, 2);
+        recordStopCommand = new Command("Остановить и отправить", Command.OK, 1);
         openUserCommand = new Command("Профиль", Command.OK, 1);
 
         if (token.length() == 0) {
@@ -217,6 +226,14 @@ public class VK4MENext extends MIDlet
             if (body.length() > 3500) { showText("Слишком длинное сообщение."); return; }
             int randomId = (int)(System.currentTimeMillis() % 2147483647L);
             sendMessage(peer, body, randomId);
+            return;
+        }
+        if (s == voiceForm && c == recordStartCommand) {
+            startVoiceRecording();
+            return;
+        }
+        if (s == voiceForm && c == recordStopCommand) {
+            stopAndSendVoiceRecording();
             return;
         }
         if (s == voiceForm && c == voiceCommand) {
@@ -530,16 +547,90 @@ public class VK4MENext extends MIDlet
 
     private void showVoiceForm() {
         voiceForm = new Form("Голосовое сообщение");
-        voiceForm.append("Отправка готового файла OGG Opus (моно).");
-        voiceForm.append("Запись в формат OGG Opus на Nokia может быть недоступна.");
+        voiceForm.append("Запись через микрофон (если поддерживается телефоном).");
+        voiceForm.append("Для VK требуется OGG Opus. Если телефон создаст другой формат, отправка будет остановлена.");
         voicePeerField = new TextField("ID получателя:", "", 24, TextField.NUMERIC);
-        voicePathField = new TextField("Путь к файлу:", "file:///E:/voice.ogg", 180, TextField.ANY);
+        voicePathField = new TextField("Путь к OGG-файлу:", "file:///E:/voice.ogg", 180, TextField.ANY);
         voiceForm.append(voicePeerField);
         voiceForm.append(voicePathField);
+        voiceForm.addCommand(recordStartCommand);
+        voiceForm.addCommand(recordStopCommand);
         voiceForm.addCommand(voiceCommand);
         voiceForm.addCommand(new Command("Назад", Command.BACK, 2));
         voiceForm.setCommandListener(this);
         display.setCurrent(voiceForm);
+    }
+
+    private void startVoiceRecording() {
+        try {
+            if (voiceRecorder != null) {
+                showText("Запись уже запущена.");
+                return;
+            }
+            recordedVoice = new ByteArrayOutputStream();
+            voiceRecorder = Manager.createPlayer("capture://audio");
+            voiceRecorder.realize();
+            voiceRecordControl = (RecordControl)voiceRecorder.getControl("RecordControl");
+            if (voiceRecordControl == null) {
+                voiceRecorder.close();
+                voiceRecorder = null;
+                showText("Телефон не предоставляет RecordControl для записи.");
+                return;
+            }
+            voiceRecordControl.setRecordStream(recordedVoice);
+            voiceRecordControl.startRecord();
+            voiceRecorder.start();
+            showText("Идёт запись с микрофона. Вернись к форме и выбери «Остановить и отправить».");
+        } catch (Exception e) {
+            releaseVoiceRecorder();
+            showText("Не удалось начать запись: " + e.toString());
+        }
+    }
+
+    private void stopAndSendVoiceRecording() {
+        try {
+            if (voiceRecorder == null || voiceRecordControl == null) {
+                showText("Сначала начни запись.");
+                return;
+            }
+            voiceRecordControl.stopRecord();
+            voiceRecordControl.commit();
+            try { voiceRecorder.stop(); } catch (Exception ignored) { }
+            voiceRecorder.close();
+            voiceRecorder = null;
+            voiceRecordControl = null;
+            byte[] data = recordedVoice.toByteArray();
+            recordedVoice = null;
+            if (data.length < 16) {
+                showText("Запись слишком короткая или пустая.");
+                return;
+            }
+            if (!isOgg(data)) {
+                showText("Телефон записал звук не в OGG. VK voice требует OGG Opus; автоматического конвертера в этой версии нет. Запись не отправлена.");
+                return;
+            }
+            String peer = voicePeerField.getString().trim();
+            if (peer.length() == 0) {
+                showText("Укажи ID получателя перед записью.");
+                return;
+            }
+            sendVoiceBytes(peer, data);
+        } catch (Exception e) {
+            releaseVoiceRecorder();
+            showText("Ошибка остановки записи: " + e.toString());
+        }
+    }
+
+    private void releaseVoiceRecorder() {
+        try { if (voiceRecorder != null) voiceRecorder.close(); } catch (Exception ignored) { }
+        voiceRecorder = null;
+        voiceRecordControl = null;
+        recordedVoice = null;
+    }
+
+    private boolean isOgg(byte[] data) {
+        return data != null && data.length >= 4 &&
+            data[0] == 'O' && data[1] == 'g' && data[2] == 'g' && data[3] == 'S';
     }
 
     private String readHttpText(String url, String method, byte[] body,
@@ -577,8 +668,7 @@ public class VK4MENext extends MIDlet
         }
     }
 
-    private byte[] makeVoiceMultipart(String filePath, String boundary)
-            throws Exception {
+    private byte[] readVoiceFile(String filePath) throws Exception {
         InputConnection file = null;
         InputStream in = null;
         try {
@@ -588,97 +678,115 @@ public class VK4MENext extends MIDlet
             byte[] buffer = new byte[512];
             int n;
             while ((n = in.read(buffer)) != -1) {
-                if (audio.size() + n > 300000) {
-                    throw new IOException("Файл больше 300 КБ. Уменьши длительность записи.");
-                }
+                if (audio.size() + n > 300000) throw new IOException("Файл больше 300 КБ.");
                 audio.write(buffer, 0, n);
             }
-            byte[] audioBytes = audio.toByteArray();
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            String head = "--" + boundary + "\r\n" +
-                "Content-Disposition: form-data; name=\\"file\\"; filename=\\"voice.ogg\\"\r\n" +
-                "Content-Type: audio/ogg\r\n\r\n";
-            body.write(head.getBytes("UTF-8"));
-            body.write(audioBytes);
-            body.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
-            return body.toByteArray();
+            return audio.toByteArray();
         } finally {
             try { if (in != null) in.close(); } catch (Exception ignored) { }
             try { if (file != null) file.close(); } catch (Exception ignored) { }
         }
     }
 
+    private byte[] makeVoiceMultipart(byte[] audioBytes, String boundary)
+            throws Exception {
+        if (audioBytes == null || audioBytes.length == 0 || audioBytes.length > 300000) {
+            throw new IOException("Недопустимый размер голосового файла.");
+        }
+        if (!isOgg(audioBytes)) throw new IOException("Файл не является OGG-контейнером.");
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        String head = "--" + boundary + "\r\n" +
+            "Content-Disposition: form-data; name=\\"file\\"; filename=\\"voice.ogg\\"\r\n" +
+            "Content-Type: audio/ogg\r\n\r\n";
+        body.write(head.getBytes("UTF-8"));
+        body.write(audioBytes);
+        body.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+        return body.toByteArray();
+    }
+
     private void sendVoiceFile(final String peer, final String filePath) {
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    byte[] data = readVoiceFile(filePath);
+                    if (!isOgg(data)) throw new IOException("Нужен файл OGG Opus.");
+                    sendVoiceBytesNow(peer, data);
+                } catch (final Exception e) {
+                    display.callSerially(new Runnable() {
+                        public void run() { showText("Не удалось отправить файл: " + e.toString()); }
+                    });
+                }
+            }
+        });
+        showText("Читаю аудиофайл...");
+        worker.start();
+    }
+
+    private void sendVoiceBytes(final String peer, final byte[] data) {
         showText("Подготавливаю голосовое сообщение...");
         Thread worker = new Thread(new Runnable() {
             public void run() {
                 try {
-                    String serverJson = readHttpText(API +
-                        "docs.getMessagesUploadServer?type=audio_message&peer_id=" +
-                        encode(peer) + "&access_token=" + encode(token) +
-                        "&v=" + VERSION, HttpConnection.GET, null, null);
-                    Hashtable serverRoot = VKJson.asObject(VKJson.parse(serverJson));
-                    Hashtable serverError = VKJson.getObject(serverRoot, "error");
-                    if (serverError.size() > 0) throw new IOException(
-                        VKJson.getString(serverError, "error_msg"));
-                    Hashtable serverResponse = VKJson.getObject(serverRoot, "response");
-                    String uploadUrl = VKJson.getString(serverResponse, "upload_url");
-                    if (uploadUrl.length() == 0) throw new IOException("VK не вернул upload_url");
-
-                    String boundary = "----VK4MEVoiceBoundary7MA4YWxk";
-                    byte[] multipart = makeVoiceMultipart(filePath, boundary);
-                    String uploadJson = readHttpText(uploadUrl, HttpConnection.POST,
-                        multipart, "multipart/form-data; boundary=" + boundary);
-                    Hashtable uploadRoot = VKJson.asObject(VKJson.parse(uploadJson));
-                    String fileValue = VKJson.getString(uploadRoot, "file");
-                    if (fileValue.length() == 0) throw new IOException(
-                        "Сервер загрузки не вернул file: " + uploadJson);
-
-                    String saveJson = readHttpText(API + "docs.save?file=" +
-                        encode(fileValue) + "&title=voice.ogg&access_token=" +
-                        encode(token) + "&v=" + VERSION,
-                        HttpConnection.GET, null, null);
-                    Hashtable saveRoot = VKJson.asObject(VKJson.parse(saveJson));
-                    Hashtable saveError = VKJson.getObject(saveRoot, "error");
-                    if (saveError.size() > 0) throw new IOException(
-                        VKJson.getString(saveError, "error_msg"));
-                    Vector saved = VKJson.asArray(saveRoot.get("response"));
-                    if (saved.size() == 0) throw new IOException("docs.save вернул пустой ответ");
-                    Hashtable savedItem = VKJson.asObject(saved.elementAt(0));
-                    Hashtable audioMessage = VKJson.getObject(savedItem, "audio_message");
-                    String owner = VKJson.getString(audioMessage, "owner_id");
-                    String docId = VKJson.getString(audioMessage, "id");
-                    String access = VKJson.getString(audioMessage, "access_key");
-                    if (owner.length() == 0 || docId.length() == 0) {
-                        throw new IOException("VK не вернул данные голосового файла");
-                    }
-                    String attachment = "doc" + owner + "_" + docId;
-                    if (access.length() > 0) attachment += "_" + access;
-                    int randomId = (int)(System.currentTimeMillis() % 2147483647L);
-                    String sendJson = readHttpText(API + "messages.send?peer_id=" +
-                        encode(peer) + "&random_id=" + randomId + "&attachment=" +
-                        encode(attachment) + "&access_token=" + encode(token) +
-                        "&v=" + VERSION, HttpConnection.GET, null, null);
-                    Hashtable sendRoot = VKJson.asObject(VKJson.parse(sendJson));
-                    Hashtable sendError = VKJson.getObject(sendRoot, "error");
-                    if (sendError.size() > 0) throw new IOException(
-                        VKJson.getString(sendError, "error_msg"));
-                    display.callSerially(new Runnable() {
-                        public void run() {
-                            showText("Голосовое сообщение отправлено.\n\nФормат файла: OGG Opus, моно.");
-                        }
-                    });
+                    sendVoiceBytesNow(peer, data);
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
-                        public void run() {
-                            showText("Не удалось отправить голосовое сообщение:\\n" +
-                                e.toString() + "\\n\\nПроверь путь, доступ к файлам и формат OGG Opus.");
-                        }
+                        public void run() { showText("Не удалось отправить голосовое: " + e.toString()); }
                     });
                 }
             }
         });
         worker.start();
+    }
+
+    private void sendVoiceBytesNow(String peer, byte[] audioBytes) throws Exception {
+        String serverJson = readHttpText(API +
+            "docs.getMessagesUploadServer?type=audio_message&peer_id=" +
+            encode(peer) + "&access_token=" + encode(token) +
+            "&v=" + VERSION, HttpConnection.GET, null, null);
+        Hashtable serverRoot = VKJson.asObject(VKJson.parse(serverJson));
+        Hashtable serverError = VKJson.getObject(serverRoot, "error");
+        if (serverError.size() > 0) throw new IOException(VKJson.getString(serverError, "error_msg"));
+        Hashtable serverResponse = VKJson.getObject(serverRoot, "response");
+        String uploadUrl = VKJson.getString(serverResponse, "upload_url");
+        if (uploadUrl.length() == 0) throw new IOException("VK не вернул upload_url");
+
+        String boundary = "----VK4MEVoiceBoundary7MA4YWxk";
+        byte[] multipart = makeVoiceMultipart(audioBytes, boundary);
+        String uploadJson = readHttpText(uploadUrl, HttpConnection.POST,
+            multipart, "multipart/form-data; boundary=" + boundary);
+        Hashtable uploadRoot = VKJson.asObject(VKJson.parse(uploadJson));
+        String fileValue = VKJson.getString(uploadRoot, "file");
+        if (fileValue.length() == 0) throw new IOException("Сервер загрузки не вернул file");
+
+        String saveJson = readHttpText(API + "docs.save?file=" +
+            encode(fileValue) + "&title=voice.ogg&access_token=" +
+            encode(token) + "&v=" + VERSION, HttpConnection.GET, null, null);
+        Hashtable saveRoot = VKJson.asObject(VKJson.parse(saveJson));
+        Hashtable saveError = VKJson.getObject(saveRoot, "error");
+        if (saveError.size() > 0) throw new IOException(VKJson.getString(saveError, "error_msg"));
+        Vector saved = VKJson.asArray(saveRoot.get("response"));
+        if (saved.size() == 0) throw new IOException("docs.save вернул пустой ответ");
+        Hashtable savedItem = VKJson.asObject(saved.elementAt(0));
+        Hashtable audioMessage = VKJson.getObject(savedItem, "audio_message");
+        String owner = VKJson.getString(audioMessage, "owner_id");
+        String docId = VKJson.getString(audioMessage, "id");
+        String access = VKJson.getString(audioMessage, "access_key");
+        if (owner.length() == 0 || docId.length() == 0) {
+            throw new IOException("VK не вернул данные голосового файла");
+        }
+        String attachment = "doc" + owner + "_" + docId;
+        if (access.length() > 0) attachment += "_" + access;
+        int randomId = (int)(System.currentTimeMillis() % 2147483647L);
+        String sendJson = readHttpText(API + "messages.send?peer_id=" +
+            encode(peer) + "&random_id=" + randomId + "&attachment=" +
+            encode(attachment) + "&access_token=" + encode(token) +
+            "&v=" + VERSION, HttpConnection.GET, null, null);
+        Hashtable sendRoot = VKJson.asObject(VKJson.parse(sendJson));
+        Hashtable sendError = VKJson.getObject(sendRoot, "error");
+        if (sendError.size() > 0) throw new IOException(VKJson.getString(sendError, "error_msg"));
+        display.callSerially(new Runnable() {
+            public void run() { showText("Голосовое сообщение отправлено."); }
+        });
     }
 
     private void showSettings() {
