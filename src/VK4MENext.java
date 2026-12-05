@@ -499,7 +499,7 @@ public class VK4MENext extends MIDlet
             int index = menu.getSelectedIndex();
             if (index == 0) {
                 newsNextFrom = "";
-                requestNews("newsfeed.get?filters=post&count=5&extended=1");
+                requestNews("newsfeed.get?filters=post&count=10&extended=1");
             } else if (index == 1) {
                 request("messages.getConversations?count=30&extended=1");
             } else if (index == 2) {
@@ -722,11 +722,11 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == newsForm && c == newsNextCommand && newsNextFrom.length() > 0) {
-            requestNews("newsfeed.get?filters=post&count=5&extended=1&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
-            requestNews("newsfeed.get?filters=post&count=5&extended=1&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == nextPageCommand && pagedMethod != null) {
@@ -740,7 +740,7 @@ public class VK4MENext extends MIDlet
         }
         if (s == newsForm && c == refreshCommand && currentMethod != null) {
             newsNextFrom = "";
-            requestNews("newsfeed.get?filters=post&count=5&extended=1");
+            requestNews("newsfeed.get?filters=post&count=10&extended=1");
             return;
         }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
@@ -2507,7 +2507,7 @@ public class VK4MENext extends MIDlet
                         public void run() {
                             if (display.getCurrent() == newsForm && !newsRequestInProgress) {
                                 newsNextFrom = "";
-                                requestNews("newsfeed.get?filters=post&count=5&extended=1");
+                                requestNews("newsfeed.get?filters=post&count=10&extended=1");
                             }
                         }
                     });
