@@ -155,6 +155,10 @@ public class VK4MENext extends MIDlet
     private int themeMode = 0; // 0 VK blue, 1 light, 2 dark
     private int textSizeMode = 0; // 0 small, 1 medium, 2 large
     private int imageQuality = 1; // 0 low, 1 normal, 2 high
+    private int accentMode = 0, cardStyle = 0, controlScale = 1, surfaceMode = 0;
+    private long totalTrafficBytes = 0;
+    private int totalFeedPosts = 0;
+    private Vector recentTraffic = new Vector(), recentActivity = new Vector();
 
     private Command openCommand;
     private Command backCommand;
@@ -183,6 +187,7 @@ public class VK4MENext extends MIDlet
         "Музыка",
         "Голосовое сообщение (OGG)",
         "Настройки",
+        "Статистика",
         "Видео",
         "Выход"
     };
@@ -512,6 +517,8 @@ public class VK4MENext extends MIDlet
                         receivedThisAttempt + " из " + expectedThisAttempt + " байт");
                 }
                 if (data.size() == 0) throw new IOException("Сервер вернул пустой файл");
+                totalTrafficBytes += receivedThisAttempt;
+                pushStatValue(recentTraffic, (int)Math.min(2147483647L, receivedThisAttempt / 1024L));
                 updateDownloadProgress(label, data.size(), expectedTotal, attempt, "Загрузка завершена");
                 return data.toByteArray();
             } catch (Exception e) {
@@ -626,6 +633,8 @@ public class VK4MENext extends MIDlet
             } else if (index == 14) {
                 showSettings();
             } else if (index == 15) {
+                showStatistics();
+            } else if (index == 16) {
                 request("video.get?count=30&extended=1");
             } else {
                 destroyApp(true);
@@ -1535,6 +1544,8 @@ public class VK4MENext extends MIDlet
                 Vector al = new Vector(); Vector au = new Vector(); Vector ar = new Vector(); collectFeedAudioData(post, al, au, ar, 0);
                 audioLabelLists.addElement(al); audioUrlLists.addElement(au); audioRefLists.addElement(ar);
             }
+            totalFeedPosts += bodies.size();
+            pushStatValue(recentActivity, bodies.size());
             showText(groupAppendMode ? "Загружаю следующие публикации сообщества..." : "Загружаю публикации сообщества...");
             Thread worker = new Thread(new Runnable() {
                 public void run() {
@@ -1872,16 +1883,28 @@ public class VK4MENext extends MIDlet
                 g.setColor(255,255,255);
             }
             g.fillRoundRect(0,0,width,height,6,6);
-            g.setColor(themeMode == 2 ? 80 : 0, themeMode == 2 ? 150 : 119, 255);
-            g.fillRect(0,0,3,height);
+            setAccentColor(g);
+            if (cardStyle != 1) g.fillRect(0,0,controlScale == 2 ? 5 : 3,height);
             g.setColor(themeMode == 2 ? 235 : 44, themeMode == 2 ? 239 : 57, themeMode == 2 ? 245 : 72);
             int fontStyle = textSizeMode == 2 ? Font.SIZE_LARGE : (textSizeMode == 1 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL);
             g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,fontStyle));
             int lineHeight = textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13);
             for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),9,7+i*lineHeight,Graphics.TOP|Graphics.LEFT);
-            g.setColor(themeMode == 2 ? 65 : 225,themeMode == 2 ? 75 : 231,themeMode == 2 ? 90 : 238);
-            g.drawRoundRect(0,0,width-1,height-1,6,6);
+            if (cardStyle == 2 || surfaceMode == 1) {
+                g.setColor(themeMode == 2 ? 85 : 205,themeMode == 2 ? 95 : 215,themeMode == 2 ? 110 : 225);
+                if (cardStyle == 1) g.drawRect(0,0,width-1,height-1);
+                else g.drawRoundRect(0,0,width-1,height-1,cardStyle == 0 ? 8 : 2,cardStyle == 0 ? 8 : 2);
+            } else if (cardStyle == 0) {
+                g.setColor(225,231,238); g.drawRoundRect(0,0,width-1,height-1,8,8);
+            }
         }
+    }
+
+    private void setAccentColor(Graphics g) {
+        if (accentMode == 1) g.setColor(0,170,170);
+        else if (accentMode == 2) g.setColor(125,85,210);
+        else if (accentMode == 3) g.setColor(35,155,85);
+        else g.setColor(0,119,255);
     }
 
     private void appendVKHeader(Form form, String section) {
@@ -2804,7 +2827,22 @@ public class VK4MENext extends MIDlet
         settings.append(themeChoice);
         settings.append(textChoice);
         settings.append(qualityChoice);
-        settings.append("Меньше публикаций и низкое качество экономят трафик. Изменения оформления применяются к новым экранам.");
+        final ChoiceGroup accentChoice = new ChoiceGroup("Акцентный цвет", Choice.POPUP);
+        accentChoice.append("Синий", null); accentChoice.append("Бирюзовый", null);
+        accentChoice.append("Фиолетовый", null); accentChoice.append("Зелёный", null);
+        accentChoice.setSelectedIndex(accentMode, true);
+        final ChoiceGroup cardChoice = new ChoiceGroup("Стиль карточек", Choice.POPUP);
+        cardChoice.append("Скруглённые", null); cardChoice.append("Плоские", null);
+        cardChoice.append("С рамкой", null); cardChoice.setSelectedIndex(cardStyle, true);
+        final ChoiceGroup controlChoice = new ChoiceGroup("Размер элементов", Choice.POPUP);
+        controlChoice.append("Компактный", null); controlChoice.append("Обычный", null);
+        controlChoice.append("Крупный", null); controlChoice.setSelectedIndex(controlScale, true);
+        final ChoiceGroup surfaceChoice = new ChoiceGroup("Фон карточек", Choice.POPUP);
+        surfaceChoice.append("Мягкий", null); surfaceChoice.append("Контрастный", null);
+        surfaceChoice.setSelectedIndex(surfaceMode, true);
+        settings.append(accentChoice); settings.append(cardChoice);
+        settings.append(controlChoice); settings.append(surfaceChoice);
+        settings.append("Прозрачность заменена мягким/контрастным фоном: MIDP CustomItem не поддерживает alpha.");
         final Command save = new Command("Сохранить", Command.OK, 1);
         final Command change = new Command("Сменить токен", Command.SCREEN, 2);
         final Command back = new Command("Назад", Command.BACK, 3);
@@ -2821,12 +2859,19 @@ public class VK4MENext extends MIDlet
                     themeMode = themeChoice.getSelectedIndex();
                     textSizeMode = textChoice.getSelectedIndex();
                     imageQuality = qualityChoice.getSelectedIndex();
+                    accentMode = accentChoice.getSelectedIndex();
+                    cardStyle = cardChoice.getSelectedIndex();
+                    controlScale = controlChoice.getSelectedIndex();
+                    surfaceMode = surfaceChoice.getSelectedIndex();
                     if (savePreferences()) {
                         showText("Настройки сохранены.\\nПубликаций: " + feedPostCount +
                             "\\nФото на публикацию: " + feedPhotoLimit +
                             "\\nТема: " + themeChoice.getString(themeMode) +
                             "\\nРазмер текста: " + textChoice.getString(textSizeMode) +
-                            "\\nКачество фото: " + qualityChoice.getString(imageQuality));
+                            "\\nКачество фото: " + qualityChoice.getString(imageQuality) +
+                            "\\nАкцент: " + accentChoice.getString(accentMode) +
+                            "\\nКарточки: " + cardChoice.getString(cardStyle) +
+                            "\\nЭлементы: " + controlChoice.getString(controlScale));
                     } else {
                         showText("Не удалось сохранить настройки.");
                     }
@@ -2860,7 +2905,23 @@ public class VK4MENext extends MIDlet
                         int third = value.indexOf(',', second + 1);
                         if (third > second) {
                             textSizeMode = parsePreference(value.substring(second + 1, third), 0, 2, 0);
-                            imageQuality = parsePreference(value.substring(third + 1), 0, 2, 1);
+                            int fourth = value.indexOf(',', third + 1);
+                            if (fourth > third) {
+                                imageQuality = parsePreference(value.substring(third + 1, fourth), 0, 2, 1);
+                                int fifth = value.indexOf(',', fourth + 1);
+                                if (fifth > fourth) {
+                                    accentMode = parsePreference(value.substring(fourth + 1, fifth), 0, 3, 0);
+                                    int sixth = value.indexOf(',', fifth + 1);
+                                    if (sixth > fifth) {
+                                        cardStyle = parsePreference(value.substring(fifth + 1, sixth), 0, 2, 0);
+                                        int seventh = value.indexOf(',', sixth + 1);
+                                        if (seventh > sixth) {
+                                            controlScale = parsePreference(value.substring(sixth + 1, seventh), 0, 2, 1);
+                                            surfaceMode = parsePreference(value.substring(seventh + 1), 0, 1, 0);
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2885,7 +2946,8 @@ public class VK4MENext extends MIDlet
         try {
             store = RecordStore.openRecordStore(PREF_STORE, true);
             byte[] data = (feedPostCount + "," + feedPhotoLimit + "," + themeMode +
-                "," + textSizeMode + "," + imageQuality).getBytes("UTF-8");
+                "," + textSizeMode + "," + imageQuality + "," + accentMode + "," +
+                cardStyle + "," + controlScale + "," + surfaceMode).getBytes("UTF-8");
             if (store.getNumRecords() > 0) store.setRecord(1, data, 0, data.length);
             else store.addRecord(data, 0, data.length);
             return true;
@@ -2962,6 +3024,8 @@ public class VK4MENext extends MIDlet
                     int photoBudget = feedPhotoLimit * feedPostCount;
                     int postLimit = posts.size();
                     if (postLimit > feedPostCount) postLimit = feedPostCount;
+                    totalFeedPosts += postLimit;
+                    pushStatValue(recentActivity, postLimit);
 
                     for (int i = 0; i < postLimit; i++) {
                         Hashtable post = VKJson.asObject(posts.elementAt(i));
