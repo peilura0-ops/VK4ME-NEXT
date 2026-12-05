@@ -68,6 +68,9 @@ jobs:
           public interface VideoControl extends javax.microedition.media.Control {
               public static final String USE_GUI_PRIMITIVE = "GUI";
               Object initDisplayMode(String mode, Object arg);
+              int getSourceWidth();
+              int getSourceHeight();
+              void setDisplaySize(int width, int height) throws javax.microedition.media.MediaException;
               void setVisible(boolean visible);
           }
           EOF
