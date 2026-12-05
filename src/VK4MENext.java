@@ -24,6 +24,13 @@ public class VK4MENext extends MIDlet
     private Command profileWallCommand;
     private Command profileMessageCommand;
     private Command profileFriendsCommand;
+    private Command postCommentsCommand;
+    private Form profileWallForm;
+    private Vector wallPostItems = new Vector();
+    private Vector wallPostIds = new Vector();
+    private Vector wallPostOwnerIds = new Vector();
+    private String currentCommentsPostId = "";
+    private String currentCommentsOwnerId = "";
 
     private TextField tokenField;
     private TextField peerField;
@@ -141,6 +148,7 @@ public class VK4MENext extends MIDlet
         profileWallCommand = new Command("Стена", Command.SCREEN, 2);
         profileMessageCommand = new Command("Написать", Command.SCREEN, 2);
         profileFriendsCommand = new Command("Друзья", Command.SCREEN, 2);
+        postCommentsCommand = new Command("Комментарии", Command.OK, 1);
         photoNextCommand = new Command("Следующее", Command.SCREEN, 2);
         photoPreviousCommand = new Command("Предыдущее", Command.SCREEN, 2);
         photoBackCommand = new Command("Назад", Command.BACK, 1);
@@ -265,11 +273,23 @@ public class VK4MENext extends MIDlet
     }
 
     public void commandAction(Command command, Item item) {
-        if (command != photoOpenCommand || !(item instanceof ImageItem)) return;
-        Image selected = ((ImageItem)item).getImage();
-        int index = feedPhotoImages.indexOf(selected);
-        if (index < 0) index = 0;
-        openPhotoViewer(index);
+        if (command == postCommentsCommand && item instanceof StringItem) {
+            int index = wallPostItems.indexOf(item);
+            if (index >= 0 && index < wallPostIds.size()) {
+                currentCommentsPostId = (String)wallPostIds.elementAt(index);
+                currentCommentsOwnerId = (String)wallPostOwnerIds.elementAt(index);
+                request("wall.getComments?owner_id=" + encode(currentCommentsOwnerId) +
+                    "&post_id=" + encode(currentCommentsPostId) +
+                    "&count=30&extended=1&thread_items_count=10");
+            }
+            return;
+        }
+        if (command == photoOpenCommand && item instanceof ImageItem) {
+            Image selected = ((ImageItem)item).getImage();
+            int index = feedPhotoImages.indexOf(selected);
+            if (index < 0) index = 0;
+            openPhotoViewer(index);
+        }
     }
 
     private void openPhotoViewer(int index) {
@@ -980,6 +1000,8 @@ public class VK4MENext extends MIDlet
                     Vector posts = VKJson.getArray(response, "items");
                     final Vector postTexts = new Vector();
                     final Vector postPhotos = new Vector();
+                    final Vector postIds = new Vector();
+                    final Vector ownerIds = new Vector();
                     int limit = posts.size();
                     if (limit > 15) limit = 15;
                     for (int i = 0; i < limit; i++) {
@@ -998,6 +1020,10 @@ public class VK4MENext extends MIDlet
                         text.append("   Репосты: ").append(VKJson.getString(reposts, "count"));
                         text.append("\n--------------------------------");
                         postTexts.addElement(text.toString());
+                        postIds.addElement(VKJson.getString(post, "id"));
+                        String ownerId = VKJson.getString(post, "owner_id");
+                        if (ownerId.length() == 0) ownerId = currentProfileId;
+                        ownerIds.addElement(ownerId);
                         Vector urls = new Vector();
                         collectFeedPhotoUrls(post, urls, 0);
                         postPhotos.addElement(urls);
@@ -1015,9 +1041,19 @@ public class VK4MENext extends MIDlet
                     display.callSerially(new Runnable() {
                         public void run() {
                             Form wall = new Form("Стена VK");
+                            profileWallForm = wall;
+                            wallPostItems.removeAllElements();
+                            wallPostIds.removeAllElements();
+                            wallPostOwnerIds.removeAllElements();
                             wall.append(new StringItem(null, "Публикации пользователя id" + currentProfileId + "\n"));
                             for (int i = 0; i < postTexts.size(); i++) {
-                                wall.append(new StringItem(null, (String)postTexts.elementAt(i)));
+                                StringItem postItem = new StringItem(null, (String)postTexts.elementAt(i));
+                                postItem.setDefaultCommand(postCommentsCommand);
+                                postItem.setItemCommandListener(VK4MENext.this);
+                                wallPostItems.addElement(postItem);
+                                wallPostIds.addElement(postIds.elementAt(i));
+                                wallPostOwnerIds.addElement(ownerIds.elementAt(i));
+                                wall.append(postItem);
                                 Vector images = (Vector)loaded.elementAt(i);
                                 for (int j = 0; j < images.size(); j++) {
                                     wall.append(new ImageItem(null, (Image)images.elementAt(j),
@@ -1044,6 +1080,66 @@ public class VK4MENext extends MIDlet
             }
         });
         worker.start();
+    }
+
+
+    private void showWallComments(final String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) {
+                showText(VKFormatter.format("wall.getComments", json));
+                return;
+            }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector comments = VKJson.getArray(response, "items");
+            Vector profiles = VKJson.getArray(response, "profiles");
+            Vector groups = VKJson.getArray(response, "groups");
+            Form form = new Form("Комментарии");
+            form.append("Запись #" + currentCommentsPostId + "\n");
+            for (int i = 0; i < comments.size(); i++) {
+                Hashtable comment = VKJson.asObject(comments.elementAt(i));
+                String from = VKJson.getString(comment, "from_id");
+                String author = "ID " + from;
+                for (int j = 0; j < profiles.size(); j++) {
+                    Hashtable user = VKJson.asObject(profiles.elementAt(j));
+                    if (from.equals(VKJson.getString(user, "id"))) {
+                        author = VKJson.getString(user, "first_name") + " " +
+                            VKJson.getString(user, "last_name");
+                        break;
+                    }
+                }
+                for (int j = 0; j < groups.size(); j++) {
+                    Hashtable group = VKJson.asObject(groups.elementAt(j));
+                    if (("-" + VKJson.getString(group, "id")).equals(from)) {
+                        author = VKJson.getString(group, "name");
+                        break;
+                    }
+                }
+                String body = VKJson.getString(comment, "text");
+                String date = VKJson.getString(comment, "date");
+                Hashtable likes = VKJson.getObject(comment, "likes");
+                StringBuffer line = new StringBuffer();
+                line.append(author);
+                if (date.length() > 0) line.append("\n").append(date);
+                line.append("\n").append(body.length() == 0 ? "[Комментарий без текста]" : body);
+                String likeCount = VKJson.getString(likes, "count");
+                if (likeCount.length() > 0) line.append("\n♥ ").append(likeCount);
+                line.append("\n------------------------------");
+                form.append(new StringItem(null, line.toString()));
+            }
+            if (comments.size() == 0) form.append("Комментарии не найдены или закрыты настройками приватности.");
+            form.addCommand(new Command("Назад", Command.BACK, 1));
+            form.setCommandListener(new CommandListener() {
+                public void commandAction(Command c, Displayable d) {
+                    if (profileWallForm != null) display.setCurrent(profileWallForm);
+                    else showText("Возврат к стене недоступен.");
+                }
+            });
+            display.setCurrent(form);
+        } catch (Exception e) {
+            showText("Ошибка разбора комментариев: " + e.toString());
+        }
     }
 
     private void showFriendResults(String json) {
@@ -1903,6 +1999,8 @@ public class VK4MENext extends MIDlet
                                 showText(formatMessageHistory(result));
                             } else if (method.indexOf("groups.get") == 0 || method.indexOf("groups.search") == 0) {
                                 showGroupResults(result, method);
+                            } else if (method.indexOf("wall.getComments") == 0) {
+                                showWallComments(result);
                             } else if (method.indexOf("wall.get?owner_id=") == 0 && method.indexOf("owner_id=-") < 0) {
                                 showProfileWall(result);
                             } else if (method.indexOf("wall.get?owner_id=-") == 0) {
