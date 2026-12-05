@@ -1560,31 +1560,12 @@ public class VK4MENext extends MIDlet
                                     feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements(); feedAudioItems.removeAllElements(); feedAudioUrls.removeAllElements();
                                     groupFeedForm = feed;
                                 }
-                                for (int i = 0; i < bodies.size(); i++) {
-                                    feed.append(new VKCardItem((String)bodies.elementAt(i)));
-                                    appendFeedAudio(feed, (Vector)audioLabelLists.elementAt(i), (Vector)audioUrlLists.elementAt(i));
-                                    Vector photoUrlsForPost = (Vector)photoUrls.elementAt(i);
-                                    for (int j = 0; j < photoUrlsForPost.size(); j++) {
-                                        feed.append(new LazyFeedPhotoItem((String)photoUrlsForPost.elementAt(j)));
-                                    }
-                                    Vector vt = (Vector)loadedVideoThumbs.elementAt(i); Vector vu = (Vector)videoTargetLists.elementAt(i);
-                                    for (int j = 0; j < vt.size() && j < vu.size(); j++) {
-                                        Image im = (Image)vt.elementAt(j); feedVideoThumbImages.addElement(im); feedVideoTargetUrls.addElement((String)vu.elementAt(j));
-                                        feed.append(new StringItem(null, "▶ ВИДЕО"));
-                                        ImageItem vi = new ImageItem(null, im, ImageItem.LAYOUT_CENTER, "Обложка видео"); vi.setDefaultCommand(videoAttachmentOpenCommand); vi.setItemCommandListener(VK4MENext.this); feed.append(vi);
-                                    }
-                                    feed.append(new StringItem(null, " "));
+                                if (groupAppendMode) {
+                                    feed.append(new StringItem(null, "↓ Загружена следующая порция публикаций"));
                                 }
-                                if (bodies.size() == 0) feed.append("В сообществе пока нет публикаций.");
-                                if (!groupAppendMode) {
-                                    if (bodies.size() >= 10) feed.addCommand(groupNextCommand);
-                                    feed.addCommand(new Command("Назад", Command.BACK, 1));
-                                    feed.addCommand(refreshCommand);
-                                }
-                                feed.setCommandListener(VK4MENext.this);
-                                groupAppendMode = false;
-                                groupRequestInProgress = false;
-                                display.setCurrent(feed);
+                                new FeedBatchAppender(feed, bodies, photoUrls,
+                                    audioLabelLists, audioUrlLists, loadedVideoThumbs,
+                                    videoTargetLists, false, groupAppendMode).run();
                             }
                         });
                     } catch (Exception e) {
@@ -1603,6 +1584,82 @@ public class VK4MENext extends MIDlet
     }
 
 
+
+    private class FeedBatchAppender implements Runnable {
+        private Form target;
+        private Vector bodies;
+        private Vector photos;
+        private Vector audioLabels;
+        private Vector audioUrls;
+        private Vector videoThumbs;
+        private Vector videoTargets;
+        private boolean newsFeed;
+        private boolean appendMode;
+        private int index = 0;
+
+        FeedBatchAppender(Form form, Vector postBodies, Vector postPhotos,
+                Vector postAudioLabels, Vector postAudioUrls,
+                Vector postVideoThumbs, Vector postVideoTargets,
+                boolean isNews, boolean isAppend) {
+            target = form; bodies = postBodies; photos = postPhotos;
+            audioLabels = postAudioLabels; audioUrls = postAudioUrls;
+            videoThumbs = postVideoThumbs; videoTargets = postVideoTargets;
+            newsFeed = isNews; appendMode = isAppend;
+        }
+
+        public void run() {
+            int stop = index + 2;
+            if (stop > bodies.size()) stop = bodies.size();
+            while (index < stop) {
+                target.append(new VKCardItem((String)bodies.elementAt(index)));
+                appendFeedAudio(target, (Vector)audioLabels.elementAt(index),
+                    (Vector)audioUrls.elementAt(index));
+                Vector photoUrlsForPost = (Vector)photos.elementAt(index);
+                for (int j = 0; j < photoUrlsForPost.size(); j++) {
+                    target.append(new LazyFeedPhotoItem((String)photoUrlsForPost.elementAt(j)));
+                }
+                Vector vt = (Vector)videoThumbs.elementAt(index);
+                Vector vu = (Vector)videoTargets.elementAt(index);
+                for (int j = 0; j < vt.size() && j < vu.size(); j++) {
+                    Image im = (Image)vt.elementAt(j);
+                    feedVideoThumbImages.addElement(im);
+                    feedVideoTargetUrls.addElement((String)vu.elementAt(j));
+                    target.append(new StringItem(null, "▶ ВИДЕО"));
+                    ImageItem vi = new ImageItem(null, im, ImageItem.LAYOUT_CENTER, "Обложка видео");
+                    vi.setDefaultCommand(videoAttachmentOpenCommand);
+                    vi.setItemCommandListener(VK4MENext.this);
+                    target.append(vi);
+                }
+                target.append(new StringItem(null, " "));
+                index++;
+            }
+            if (index < bodies.size()) {
+                display.callSerially(this);
+                return;
+            }
+            if (bodies.size() == 0) {
+                target.append(newsFeed ? "Лента пуста или VK не вернул публикации."
+                    : "В сообществе пока нет публикаций.");
+            }
+            if (newsFeed) {
+                newsAppendMode = false;
+                target.addCommand(new Command("Назад", Command.BACK, 1));
+                target.addCommand(refreshCommand);
+                if (newsNextFrom.length() > 0) target.addCommand(newsNextCommand);
+                newsRequestInProgress = false;
+            } else {
+                if (bodies.size() >= 10) target.addCommand(groupNextCommand);
+                if (!appendMode) {
+                    target.addCommand(new Command("Назад", Command.BACK, 1));
+                    target.addCommand(refreshCommand);
+                }
+                groupAppendMode = false;
+                groupRequestInProgress = false;
+            }
+            target.setCommandListener(VK4MENext.this);
+            if (display.getCurrent() != target) display.setCurrent(target);
+        }
+    }
 
     private class LazyFeedPhotoItem extends CustomItem {
         private String imageUrl;
@@ -2844,30 +2901,9 @@ public class VK4MENext extends MIDlet
                                 feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
                             }
                             newsForm.append(new StringItem(null, newsAppendMode ? "↓ Новые публикации загружены" : "Лента новостей"));
-                            for (int i = 0; i < bodies.size(); i++) {
-                                newsForm.append(new VKCardItem((String)bodies.elementAt(i)));
-                                appendFeedAudio(newsForm, (Vector)audioLabelLists.elementAt(i), (Vector)audioUrlLists.elementAt(i));
-                                Vector photoUrlsForPost = (Vector)photoLists.elementAt(i);
-                                for (int j = 0; j < photoUrlsForPost.size(); j++) {
-                                    newsForm.append(new LazyFeedPhotoItem((String)photoUrlsForPost.elementAt(j)));
-                                }
-                                Vector vt = (Vector)finalVideoThumbs.elementAt(i); Vector vu = (Vector)videoTargetLists.elementAt(i);
-                                for (int j = 0; j < vt.size() && j < vu.size(); j++) {
-                                    Image im = (Image)vt.elementAt(j); feedVideoThumbImages.addElement(im); feedVideoTargetUrls.addElement((String)vu.elementAt(j));
-                                    newsForm.append(new StringItem(null, "▶ ВИДЕО"));
-                                    ImageItem vi = new ImageItem(null, im, ImageItem.LAYOUT_CENTER, "Обложка видео"); vi.setDefaultCommand(videoAttachmentOpenCommand); vi.setItemCommandListener(VK4MENext.this); newsForm.append(vi);
-                                }
-                                newsForm.append(new StringItem(null, " "));
-                            }
-                            if (bodies.size() == 0) newsForm.append("Лента пуста или VK не вернул публикации.");
-                            newsAppendMode = false;
-                            if (!newsAppendMode) {
-                                newsForm.addCommand(new Command("Назад", Command.BACK, 1));
-                                newsForm.addCommand(refreshCommand);
-                            }
-                            if (!newsAppendMode && newsNextFrom.length() > 0) newsForm.addCommand(newsNextCommand);
-                            newsForm.setCommandListener(VK4MENext.this);
-                            display.setCurrent(newsForm);
+                            new FeedBatchAppender(newsForm, bodies, photoLists,
+                                audioLabelLists, audioUrlLists, finalVideoThumbs,
+                                videoTargetLists, true, newsAppendMode).run();
                             newsRequestInProgress = false;
                         }
                     });
