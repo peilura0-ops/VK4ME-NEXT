@@ -266,31 +266,62 @@ public class VK4MENext extends MIDlet
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
             Hashtable error = VKJson.getObject(root, "error");
-            if (error.size() > 0) { showText(VKFormatter.format("friends.get", json)); return; }
+            if (error.size() > 0) {
+                showText(VKFormatter.format("friends.get", json));
+                return;
+            }
+
             Object response = root.get("response");
             Vector items;
-            if (response instanceof Hashtable) items = VKJson.getArray(VKJson.asObject(response), "items");
-            else items = VKJson.asArray(response);
-            friendIds.removeAllElements();
-            friendList = new List("Мои друзья", Choice.IMPLICIT);
+            if (response instanceof Hashtable) {
+                items = VKJson.getArray(VKJson.asObject(response), "items");
+            } else {
+                items = VKJson.asArray(response);
+            }
+
+            if (pageOffset == 0 || friendList == null) {
+                friendIds.removeAllElements();
+                friendList = new List("Мои друзья", Choice.IMPLICIT);
+            }
+
+            int added = 0;
             for (int i = 0; i < items.size(); i++) {
                 Hashtable user = VKJson.asObject(items.elementAt(i));
                 String id = VKJson.getString(user, "id");
                 if (id.length() == 0) continue;
-                String name = VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
-                String city = VKJson.getString(VKJson.getObject(user, "city"), "title");
+
+                String name = VKJson.getString(user, "first_name") +
+                    " " + VKJson.getString(user, "last_name");
+                String city = VKJson.getString(
+                    VKJson.getObject(user, "city"), "title");
                 String online = VKJson.getString(user, "online");
+
                 if (city.length() > 0) name += " / " + city;
                 if ("1".equals(online)) name += " [онлайн]";
+
                 friendIds.addElement(id);
                 friendList.append(name, null);
+                added++;
             }
-            if (friendIds.size() == 0) { showText("Список друзей пуст или VK не вернул данные."); return; }
+
+            if (friendIds.size() == 0) {
+                showText("Список друзей пуст или VK не вернул данные.");
+                return;
+            }
+
+            if (added == 0) {
+                showText("Больше друзей нет.");
+                return;
+            }
+
             friendList.setSelectCommand(openUserCommand);
-            friendList.addCommand(nextPageCommand);\n            friendList.addCommand(new Command("Назад", Command.BACK, 2));
+            friendList.addCommand(nextPageCommand);
+            friendList.addCommand(new Command("Назад", Command.BACK, 2));
             friendList.setCommandListener(this);
             display.setCurrent(friendList);
-        } catch (Exception e) { showText("Ошибка списка друзей: " + e.toString()); }
+        } catch (Exception e) {
+            showText("Ошибка списка друзей: " + e.toString());
+        }
     }
     private void showUserSearchResults(String json) {
         try {
