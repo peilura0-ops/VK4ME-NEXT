@@ -30,6 +30,10 @@ public class VK4MENext extends MIDlet
     private RecordControl voiceRecordControl;
     private ByteArrayOutputStream recordedVoice;
     private Form searchForm;
+    private Form groupSearchForm;
+    private TextField groupSearchField;
+    private Form wallPostForm;
+    private TextField wallPostField;
     private List photoList;
     private List userList;
     private List friendList;
@@ -72,6 +76,11 @@ public class VK4MENext extends MIDlet
         "Поиск пользователей",
         "Мой профиль",
         "Фотографии",
+        "Мои сообщества",
+        "Уведомления",
+        "Моя стена",
+        "Создать запись",
+        "Поиск сообществ",
         "Музыка",
         "Голосовое сообщение (OGG)",
         "Настройки",
@@ -197,10 +206,20 @@ public class VK4MENext extends MIDlet
                 pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
                 requestPhotos();
             } else if (index == 9) {
-                showText("МУЗЫКА\n\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
+                request("groups.get?extended=1&count=30&fields=members_count,description,activity,verified");
             } else if (index == 10) {
-                showVoiceForm();
+                request("notifications.get?count=20");
             } else if (index == 11) {
+                request("wall.get?count=20&filter=owner");
+            } else if (index == 12) {
+                showWallPostForm();
+            } else if (index == 13) {
+                showGroupSearchForm();
+            } else if (index == 14) {
+                showText("МУЗЫКА\n\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
+            } else if (index == 15) {
+                showVoiceForm();
+            } else if (index == 16) {
                 showSettings();
             } else {
                 destroyApp(true);
@@ -250,6 +269,19 @@ public class VK4MENext extends MIDlet
             String q = searchField.getString().trim();
             if (q.length() == 0) { showText("Введи имя или фамилию."); return; }
             request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
+            return;
+        }
+        if (s == groupSearchForm && c == submitCommand) {
+            String q = groupSearchField.getString().trim();
+            if (q.length() == 0) { showText("Введи название сообщества."); return; }
+            request("groups.search?q=" + encode(q) + "&count=30");
+            return;
+        }
+        if (s == wallPostForm && c == submitCommand) {
+            String postText = wallPostField.getString().trim();
+            if (postText.length() == 0) { showText("Текст записи пустой."); return; }
+            if (postText.length() > 3500) { showText("Слишком длинная запись."); return; }
+            request("wall.post?message=" + encode(postText) + "&publish_date=0");
             return;
         }
         if (s == friendList && c == nextPageCommand && pagedMethod != null) {
@@ -392,6 +424,28 @@ public class VK4MENext extends MIDlet
             display.setCurrent(userList);
         } catch (Exception e) { showText("Ошибка поиска: " + e.toString()); }
     }
+    private void showGroupSearchForm() {
+        groupSearchForm = new Form("Поиск сообществ");
+        groupSearchForm.append("Название или часть названия:");
+        groupSearchField = new TextField("Поиск:", "", 80, TextField.ANY);
+        groupSearchForm.append(groupSearchField);
+        groupSearchForm.addCommand(submitCommand);
+        groupSearchForm.addCommand(new Command("Назад", Command.BACK, 2));
+        groupSearchForm.setCommandListener(this);
+        display.setCurrent(groupSearchForm);
+    }
+
+    private void showWallPostForm() {
+        wallPostForm = new Form("Новая запись");
+        wallPostForm.append("Текст записи на своей стене:");
+        wallPostField = new TextField("Текст:", "", 3500, TextField.ANY);
+        wallPostForm.append(wallPostField);
+        wallPostForm.addCommand(submitCommand);
+        wallPostForm.addCommand(new Command("Назад", Command.BACK, 2));
+        wallPostForm.setCommandListener(this);
+        display.setCurrent(wallPostForm);
+    }
+
     private void showSearchForm() {
         searchForm = new Form("Поиск VK");
         searchForm.append("Имя или фамилия пользователя:");
