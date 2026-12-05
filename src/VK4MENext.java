@@ -25,6 +25,9 @@ public class VK4MENext extends MIDlet
     private Command profileMessageCommand;
     private Command profileFriendsCommand;
     private Command profileAlbumsCommand;
+    private Command createWallPostCommand;
+    private Command wallPostBackCommand;
+    private boolean ownProfileView = false;
     private Command openAlbumCommand;
     private Command postLikeCommand;
     private Command addFriendCommand;
@@ -125,8 +128,6 @@ public class VK4MENext extends MIDlet
         "Фотографии",
         "Мои сообщества",
         "Уведомления",
-        "Моя стена",
-        "Создать запись",
         "Поиск сообществ",
         "Музыка",
         "Голосовое сообщение (OGG)",
@@ -162,6 +163,8 @@ public class VK4MENext extends MIDlet
         profileMessageCommand = new Command("Написать", Command.SCREEN, 2);
         profileFriendsCommand = new Command("Друзья", Command.SCREEN, 2);
         profileAlbumsCommand = new Command("Альбомы", Command.SCREEN, 2);
+        createWallPostCommand = new Command("Создать запись", Command.SCREEN, 2);
+        wallPostBackCommand = new Command("Назад", Command.BACK, 2);
         openAlbumCommand = new Command("Открыть альбом", Command.OK, 1);
         postLikeCommand = new Command("Поставить лайк", Command.SCREEN, 2);
         addFriendCommand = new Command("Добавить в друзья", Command.SCREEN, 2);
@@ -492,6 +495,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 6) {
                 showSearchForm();
             } else if (index == 7) {
+                ownProfileView = true;
                 request("users.get?fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             } else if (index == 8) {
                 pageOffset = 0;
@@ -502,16 +506,12 @@ public class VK4MENext extends MIDlet
             } else if (index == 10) {
                 request("notifications.get?count=20");
             } else if (index == 11) {
-                request("wall.get?count=20&filter=owner");
-            } else if (index == 12) {
-                showWallPostForm();
-            } else if (index == 13) {
                 showGroupSearchForm();
-            } else if (index == 14) {
+            } else if (index == 12) {
                 showText("МУЗЫКА\n\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
-            } else if (index == 15) {
+            } else if (index == 13) {
                 showVoiceForm();
-            } else if (index == 16) {
+            } else if (index == 14) {
                 showSettings();
             } else {
                 destroyApp(true);
@@ -564,6 +564,10 @@ public class VK4MENext extends MIDlet
                     "&count=20&photo_sizes=1";
                 requestPhotos();
             }
+            return;
+        }
+        if (s == profileForm && c == createWallPostCommand) {
+            showWallPostForm();
             return;
         }
         if (s == profileForm && c == profileWallCommand) {
@@ -640,6 +644,10 @@ public class VK4MENext extends MIDlet
                 "&post_id=" + encode(currentCommentsPostId) + "&message=" + encode(body));
             return;
         }
+        if (s == wallPostForm && c == wallPostBackCommand) {
+            display.setCurrent(profileForm != null ? profileForm : menu);
+            return;
+        }
         if (s == wallPostForm && c == submitCommand) {
             String postText = wallPostField.getString().trim();
             if (postText.length() == 0) { showText("Текст записи пустой."); return; }
@@ -653,6 +661,7 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == friendList && c == openUserCommand) {
+            ownProfileView = false;
             int selected = friendList.getSelectedIndex();
             if (selected >= 0 && selected < friendIds.size()) {
                 request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
@@ -1012,7 +1021,8 @@ public class VK4MENext extends MIDlet
 
                             if (avatarUrl.length() > 0) profileForm.addCommand(avatarOpenCommand);
                             profileForm.addCommand(profilePhotosCommand);
-                            profileForm.addCommand(profileWallCommand);
+                            if (!ownProfileView) profileForm.addCommand(profileWallCommand);
+                            else profileForm.addCommand(createWallPostCommand);
                             profileForm.addCommand(profileFriendsCommand);
         profileForm.addCommand(profileAlbumsCommand);
         profileForm.addCommand(addFriendCommand);
@@ -1020,6 +1030,7 @@ public class VK4MENext extends MIDlet
                             profileForm.addCommand(new Command("Назад", Command.BACK, 3));
                             profileForm.setCommandListener(VK4MENext.this);
                             display.setCurrent(profileForm);
+                            if (ownProfileView) request("wall.get?owner_id=" + encode(currentProfileId) + "&count=20&filter=owner");
                         }
                     });
                 }
@@ -1109,8 +1120,9 @@ public class VK4MENext extends MIDlet
                     }
                     display.callSerially(new Runnable() {
                         public void run() {
-                            Form wall = new Form("Стена VK");
-                            profileWallForm = wall;
+                            boolean inlineOwnWall = ownProfileView && profileForm != null;
+                            Form wall = inlineOwnWall ? profileForm : new Form("Стена VK");
+                            if (!inlineOwnWall) profileWallForm = wall;
                             wallPostItems.removeAllElements();
                             wallPostIds.removeAllElements();
                             wallPostOwnerIds.removeAllElements();
@@ -1132,13 +1144,20 @@ public class VK4MENext extends MIDlet
                                 wall.append(new StringItem(null, " "));
                             }
                             if (postTexts.size() == 0) wall.append("На стене нет доступных записей.");
-                            wall.addCommand(new Command("Назад", Command.BACK, 1));
-                            wall.setCommandListener(new CommandListener() {
-                                public void commandAction(Command c, Displayable d) {
-                                    display.setCurrent(profileForm);
-                                }
-                            });
-                            display.setCurrent(wall);
+                            if (inlineOwnWall) {
+                                wall.append(new StringItem(null, " "));
+                                wall.addCommand(createWallPostCommand);
+                                wall.setCommandListener(VK4MENext.this);
+                                display.setCurrent(profileForm);
+                            } else {
+                                wall.addCommand(new Command("Назад", Command.BACK, 1));
+                                wall.setCommandListener(new CommandListener() {
+                                    public void commandAction(Command c, Displayable d) {
+                                        display.setCurrent(profileForm);
+                                    }
+                                });
+                                display.setCurrent(wall);
+                            }
                         }
                     });
                 } catch (Exception e) {
@@ -1329,7 +1348,7 @@ public class VK4MENext extends MIDlet
         wallPostField = new TextField("Текст:", "", 3500, TextField.ANY);
         wallPostForm.append(wallPostField);
         wallPostForm.addCommand(submitCommand);
-        wallPostForm.addCommand(new Command("Назад", Command.BACK, 2));
+        wallPostForm.addCommand(wallPostBackCommand);
         wallPostForm.setCommandListener(this);
         display.setCurrent(wallPostForm);
     }
@@ -1964,9 +1983,9 @@ public class VK4MENext extends MIDlet
     }
 
     private void collectFeedPhotoUrls(Hashtable post, Vector urls, int depth) {
-        if (post == null || depth > 2 || urls.size() >= 6) return;
+        if (post == null || depth > 2 || urls.size() >= 2) return;
         Vector attachments = VKJson.getArray(post, "attachments");
-        for (int i = 0; i < attachments.size() && urls.size() < 6; i++) {
+        for (int i = 0; i < attachments.size() && urls.size() < 2; i++) {
             Hashtable attachment = VKJson.asObject(attachments.elementAt(i));
             if (!"photo".equals(VKJson.getString(attachment, "type"))) continue;
             Hashtable photo = VKJson.getObject(attachment, "photo");
@@ -1976,7 +1995,7 @@ public class VK4MENext extends MIDlet
             }
         }
         Vector copies = VKJson.getArray(post, "copy_history");
-        for (int i = 0; i < copies.size() && urls.size() < 6; i++) {
+        for (int i = 0; i < copies.size() && urls.size() < 2; i++) {
             collectFeedPhotoUrls(VKJson.asObject(copies.elementAt(i)), urls, depth + 1);
         }
     }
@@ -1992,13 +2011,13 @@ public class VK4MENext extends MIDlet
             String url = VKJson.getString(size, "url");
             if (url.length() == 0) continue;
             if (any.length() == 0) any = url;
-            if ("m".equals(type) || "q".equals(type)) small = url;
-            if ("x".equals(type)) medium = url;
-            if ("y".equals(type) || "z".equals(type) || "w".equals(type)) large = url;
+            if ("m".equals(type) || "s".equals(type)) small = url;
+            if ("p".equals(type) || "q".equals(type) || "r".equals(type)) medium = url;
+            if ("x".equals(type) || "y".equals(type) || "z".equals(type) || "w".equals(type)) large = url;
         }
         if (medium.length() > 0) return medium;
-        if (large.length() > 0) return large;
         if (small.length() > 0) return small;
+        if (large.length() > 0) return large;
         return any;
     }
 
@@ -2030,13 +2049,34 @@ public class VK4MENext extends MIDlet
         try {
             byte[] data = downloadBytesWithRetry(url, "Фото в ленте");
             if (data.length == 0) return null;
-            return Image.createImage(data, 0, data.length);
+            Image decoded = Image.createImage(data, 0, data.length);
+            return scaleFeedImage(decoded, 220, 220);
         } catch (Exception e) {
             return null;
         } finally {
             try { if (in != null) in.close(); } catch (Exception ignored) { }
             try { if (con != null) con.close(); } catch (Exception ignored) { }
         }
+    }
+
+    private Image scaleFeedImage(Image source, int maxWidth, int maxHeight) {
+        if (source == null) return null;
+        int sourceWidth = source.getWidth();
+        int sourceHeight = source.getHeight();
+        if (sourceWidth <= maxWidth && sourceHeight <= maxHeight) return source;
+        float sx = (float)maxWidth / (float)sourceWidth;
+        float sy = (float)maxHeight / (float)sourceHeight;
+        float scale = sx < sy ? sx : sy;
+        int width = Math.max(1, (int)(sourceWidth * scale));
+        int height = Math.max(1, (int)(sourceHeight * scale));
+        int[] pixels = new int[width * height];
+        int[] line = new int[sourceWidth];
+        for (int y = 0; y < height; y++) {
+            int sourceY = (y * sourceHeight) / height;
+            source.getRGB(line, 0, sourceWidth, 0, sourceY, sourceWidth, 1);
+            for (int x = 0; x < width; x++) pixels[y * width + x] = line[(x * sourceWidth) / width];
+        }
+        return Image.createRGBImage(pixels, width, height, true);
     }
 
     private String limitFeedText(String value, int max) {
@@ -2119,6 +2159,9 @@ public class VK4MENext extends MIDlet
                                 showActionResult(result, "Лайк поставлен.");
                             } else if (method.indexOf("wall.createComment") == 0) {
                                 showActionResult(result, "Комментарий опубликован.");
+                            } else if (method.indexOf("wall.post") == 0) {
+                                showActionResult(result, "Запись опубликована.");
+                                if (ownProfileView && currentProfileId.length() > 0) request("wall.get?owner_id=" + encode(currentProfileId) + "&count=20&filter=owner");
                             } else if (method.indexOf("friends.add") == 0) {
                                 showActionResult(result, "Заявка в друзья отправлена.");
                             } else if (method.indexOf("users.get") == 0) {
