@@ -251,7 +251,7 @@ public class VK4MENext extends MIDlet
         }
     }
 
-    public void itemCommandAction(Item item, Command command) {
+    public void commandAction(Command command, Item item) {
         if (command != photoOpenCommand || !(item instanceof ImageItem)) return;
         Image selected = ((ImageItem)item).getImage();
         int index = feedPhotoImages.indexOf(selected);
