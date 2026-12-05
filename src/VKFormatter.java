@@ -47,6 +47,19 @@ public final class VKFormatter {
             if (method.indexOf("photos.get") == 0) {
                 return photos(response);
             }
+            if (method.indexOf("groups.get") == 0 || method.indexOf("groups.search") == 0) {
+                return groups(response);
+            }
+            if (method.indexOf("notifications.get") == 0) {
+                return notifications(response);
+            }
+            if (method.indexOf("wall.get") == 0) {
+                return wall(response);
+            }
+            if (method.indexOf("wall.post") == 0) {
+                Hashtable posted = VKJson.asObject(response);
+                return "ЗАПИСЬ ОПУБЛИКОВАНА\\n\\nID записи: " + VKJson.getString(posted, "post_id");
+            }
 
             return "Ответ VK получен.\n\n" + limit(json, 4500);
 
@@ -208,6 +221,83 @@ public final class VKFormatter {
         String photo = VKJson.getString(user, "photo_100");
         if (photo.length() > 0) out.append("\nАватар: доступен (photo_100)\n");
 
+        return out.toString();
+    }
+
+    private static String groups(Object value) {
+        Hashtable response = VKJson.asObject(value);
+        Vector items = VKJson.getArray(response, "items");
+        StringBuffer out = new StringBuffer();
+        out.append("СООБЩЕСТВА VK\\n");
+        out.append("Найдено: ").append(items.size()).append("\\n\\n");
+        for (int i = 0; i < items.size(); i++) {
+            Hashtable group = VKJson.asObject(items.elementAt(i));
+            Hashtable nested = VKJson.getObject(group, "group");
+            if (nested.size() > 0) group = nested;
+            String name = VKJson.getString(group, "name");
+            String id = VKJson.getString(group, "id");
+            if (name.length() == 0) name = "Сообщество";
+            out.append("────────────\\n");
+            out.append(name).append("\\n");
+            if (id.length() > 0) out.append("ID: ").append(id).append("\\n");
+            String members = VKJson.getString(group, "members_count");
+            if (members.length() > 0) out.append("Участников: ").append(members).append("\\n");
+            String activity = VKJson.getString(group, "activity");
+            if (activity.length() > 0) out.append(limit(activity, 160)).append("\\n");
+            String description = VKJson.getString(group, "description");
+            if (description.length() > 0) out.append(limit(description, 240)).append("\\n");
+            out.append("\\n");
+        }
+        if (items.size() == 0) out.append("Список пуст или VK не предоставил доступ.");
+        return out.toString();
+    }
+
+    private static String notifications(Object value) {
+        Hashtable response = VKJson.asObject(value);
+        Vector items = VKJson.getArray(response, "items");
+        StringBuffer out = new StringBuffer();
+        out.append("УВЕДОМЛЕНИЯ VK\\n");
+        out.append("Событий: ").append(items.size()).append("\\n\\n");
+        for (int i = 0; i < items.size(); i++) {
+            Hashtable item = VKJson.asObject(items.elementAt(i));
+            String type = VKJson.getString(item, "type");
+            String date = VKJson.getString(item, "date");
+            Hashtable feedback = VKJson.getObject(item, "feedback");
+            Hashtable parent = VKJson.getObject(item, "parent");
+            out.append("────────────\\n");
+            if (type.length() > 0) out.append("Тип: ").append(type).append("\\n");
+            if (date.length() > 0) out.append("Дата: ").append(date).append("\\n");
+            String text = VKJson.getString(feedback, "text");
+            if (text.length() == 0) text = VKJson.getString(parent, "text");
+            if (text.length() > 0) out.append(limit(text, 500)).append("\\n");
+            out.append("\\n");
+        }
+        if (items.size() == 0) out.append("Новых уведомлений нет или доступ к ним не выдан.");
+        return out.toString();
+    }
+
+    private static String wall(Object value) {
+        Hashtable response = VKJson.asObject(value);
+        Vector items = VKJson.getArray(response, "items");
+        StringBuffer out = new StringBuffer();
+        out.append("СТЕНА VK\\n");
+        out.append("Записей: ").append(items.size()).append("\\n\\n");
+        for (int i = 0; i < items.size(); i++) {
+            Hashtable post = VKJson.asObject(items.elementAt(i));
+            out.append("────────────\\n");
+            String date = VKJson.getString(post, "date");
+            String text = VKJson.getString(post, "text");
+            if (date.length() > 0) out.append("Дата: ").append(date).append("\\n");
+            out.append(text.length() == 0 ? "[запись без текста]" : limit(text, 850)).append("\\n");
+            Hashtable likes = VKJson.getObject(post, "likes");
+            String count = VKJson.getString(likes, "count");
+            if (count.length() > 0) out.append("Нравится: ").append(count).append("\\n");
+            Hashtable comments = VKJson.getObject(post, "comments");
+            count = VKJson.getString(comments, "count");
+            if (count.length() > 0) out.append("Комментарии: ").append(count).append("\\n");
+            out.append("\\n");
+        }
+        if (items.size() == 0) out.append("На стене пока нет записей или доступ закрыт.");
         return out.toString();
     }
 
