@@ -833,7 +833,7 @@ public class VK4MENext extends MIDlet
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     byte[] buffer = new byte[512];
                     int n; int total = 0;
-                    while ((n = in.read(buffer)) != -1) { out.write(buffer, 0, n); total += n; if (total > 20000) break; }
+                    while ((n = in.read(buffer)) != -1) { out.write(buffer, 0, n); total += n; }
                     final String json = new String(out.toByteArray(), "UTF-8");
                     display.callSerially(new Runnable() {
                         public void run() { showPhotoList(json); }
@@ -1084,7 +1084,6 @@ public class VK4MENext extends MIDlet
             int total = 0;
             while ((n = in.read(buffer)) != -1) {
                 total += n;
-                if (total > 12000) throw new IOException("Ответ сервера слишком большой");
                 bytes.write(buffer, 0, n);
             }
             return new String(bytes.toByteArray(), "UTF-8");
@@ -1104,7 +1103,6 @@ public class VK4MENext extends MIDlet
             byte[] buffer = new byte[512];
             int n;
             while ((n = in.read(buffer)) != -1) {
-                if (audio.size() + n > 300000) throw new IOException("Файл больше 300 КБ.");
                 audio.write(buffer, 0, n);
             }
             return audio.toByteArray();
@@ -1116,8 +1114,8 @@ public class VK4MENext extends MIDlet
 
     private byte[] makeVoiceMultipart(byte[] audioBytes, String boundary)
             throws Exception {
-        if (audioBytes == null || audioBytes.length == 0 || audioBytes.length > 300000) {
-            throw new IOException("Недопустимый размер голосового файла.");
+        if (audioBytes == null || audioBytes.length == 0) {
+            throw new IOException("Пустой голосовой файл.");
         }
         if (!isOggOpus(audioBytes)) throw new IOException("Файл не является OGG-контейнером.");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
@@ -1265,7 +1263,7 @@ public class VK4MENext extends MIDlet
                     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                     byte[] buffer = new byte[256];
                     int n; int total = 0;
-                    while ((n = in.read(buffer)) != -1) { bytes.write(buffer, 0, n); total += n; if (total > 8000) break; }
+                    while ((n = in.read(buffer)) != -1) { bytes.write(buffer, 0, n); total += n; }
                     final String response = new String(bytes.toByteArray(), "UTF-8");
                     display.callSerially(new Runnable() {
                         public void run() { showText(VKFormatter.format("messages.send", response)); }
@@ -1473,8 +1471,6 @@ public class VK4MENext extends MIDlet
             con.setRequestProperty("User-Agent", "VK4ME-NEXT/0.4");
             int status = con.getResponseCode();
             if (status < 200 || status >= 300) return null;
-            int length = (int)con.getLength();
-            if (length > 250000) return null;
             in = con.openInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[1024];
@@ -1482,7 +1478,6 @@ public class VK4MENext extends MIDlet
             int total = 0;
             while ((count = in.read(buffer)) != -1) {
                 total += count;
-                if (total > 250000) return null;
                 out.write(buffer, 0, count);
             }
             byte[] data = out.toByteArray();
@@ -1525,9 +1520,6 @@ public class VK4MENext extends MIDlet
                     int total = 0;
                     while ((count = in.read(buffer)) != -1) {
                         total += count;
-                        if (total > 2 * 1024 * 1024) {
-                            throw new IOException("Ответ ленты слишком большой (лимит 2 МБ). Уменьшаю число записей.");
-                        }
                         out.write(buffer, 0, count);
                     }
                     final String result = new String(out.toByteArray(), "UTF-8");
@@ -1546,17 +1538,7 @@ public class VK4MENext extends MIDlet
                 } catch (Exception e) {
                     final String error = e.toString();
                     final String retryMethod;
-                    if (error.indexOf("Ответ ленты слишком большой") >= 0 &&
-                            method.indexOf("count=5") >= 0) {
-                        int pos = method.indexOf("count=5");
-                        retryMethod = method.substring(0, pos) + "count=3" + method.substring(pos + 7);
-                    } else if (error.indexOf("Ответ ленты слишком большой") >= 0 &&
-                            method.indexOf("count=3") >= 0) {
-                        int pos = method.indexOf("count=3");
-                        retryMethod = method.substring(0, pos) + "count=1" + method.substring(pos + 7);
-                    } else {
-                        retryMethod = null;
-                    }
+                    retryMethod = null;
                     display.callSerially(new Runnable() {
                         public void run() {
                             if (retryMethod != null) {
@@ -1616,7 +1598,6 @@ public class VK4MENext extends MIDlet
 
                     while ((count = in.read(buffer)) != -1) {
                         total += count;
-                        if (total > 2 * 1024 * 1024) throw new IOException("Ответ превышает лимит 2 МБ. Попробуй обновить раздел.");
                         out.write(buffer, 0, count);
                     }
 
