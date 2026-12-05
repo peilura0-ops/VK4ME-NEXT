@@ -3,7 +3,7 @@ import javax.microedition.lcdui.*;
 import javax.microedition.io.*;
 import javax.microedition.rms.*;
 import java.io.*;
-import java.lang.reflect.*;
+import javax.microedition.media.*;
 
 public class VK4MENext extends MIDlet implements CommandListener {
     private Display display;
@@ -92,7 +92,7 @@ public class VK4MENext extends MIDlet implements CommandListener {
             }
             if (c == backCommand) { showMenu(); return; }
         }
-        if (s == viewer && c == backCommand) { showMenu(); return; }
+        if (c == backCommand) { showMenu(); return; }
     }
 
     private void openItem(int index) {
@@ -239,7 +239,7 @@ public class VK4MENext extends MIDlet implements CommandListener {
         protected void paint(Graphics g) {
             int w = getWidth(), h = getHeight();
             g.setColor(245, 247, 250); g.fillRect(0, 0, w, h);
-            g.setColor(0, 119, 255); g.fillRect(0, 0, w,  thirty());
+            g.setColor(0, 119, 255); g.fillRect(0, 0, w, 36);
             g.setColor(255,255,255); g.setFont(bold); g.drawString("VK4ME NEXT", 8, 8, Graphics.TOP|Graphics.LEFT);
             g.setColor(40,40,40); g.setFont(font);
             g.drawString("Нажми «Меню» для разделов", 10, 56, Graphics.TOP|Graphics.LEFT);
@@ -247,11 +247,11 @@ public class VK4MENext extends MIDlet implements CommandListener {
             if (drawer) {
                 g.setColor(0,0,0); g.fillRect(0, 0, w, h);
                 g.setColor(250,250,250); g.fillRect(0, 0, Math.min(194,w), h);
-                g.setColor(0,119,255); g.fillRect(0,0,Math.min(194,w), forty());
+                g.setColor(0,119,255); g.fillRect(0,0,Math.min(194,w), 42);
                 g.setColor(255,255,255); g.setFont(bold); g.drawString("VK4ME", 10, 8, Graphics.TOP|Graphics.LEFT);
                 g.setFont(font);
                 for (int i=0;i<ITEMS.length;i++) {
-                    int y = forty() + i*29;
+                    int y = 42 + i*29;
                     if (y > h-20) break;
                     if (i==selected) { g.setColor(220,235,255); g.fillRect(0,y,Math.min(194,w),29); }
                     g.setColor(35,45,60); g.drawString(ITEMS[i], 12, y+7, Graphics.TOP|Graphics.LEFT);
@@ -275,8 +275,8 @@ public class VK4MENext extends MIDlet implements CommandListener {
         }
         protected void pointerPressed(int x, int y) {
             if (!drawer) { toggleDrawer(); return; }
-            if (y >= forty()) {
-                int item = (y-forty())/29;
+            if (y >= 42) {
+                int item = (y-42)/29;
                 if (item >= 0 && item < ITEMS.length) { selected=item; drawer=false; repaint(); openItem(item); }
             } else { drawer=false; repaint(); }
         }
@@ -288,71 +288,73 @@ public class VK4MENext extends MIDlet implements CommandListener {
      * run on a worker thread, never on the LCDUI event thread.
      */
     private class AudioEngine {
-        private Object player;
-        private Thread worker;
-        private boolean stopRequested = false;
+        private Player player;
+        private boolean stopRequested;
+        private int generation;
 
         synchronized void play(final String url) {
+            generation++;
+            final int run = generation;
             stopRequested = true;
-            final Object old = player;
+            Player old = player;
             player = null;
             if (old != null) closePlayer(old);
             stopRequested = false;
-            worker = new Thread(new Runnable() {
-                public void run() { startPlayer(url); }
+            Thread worker = new Thread(new Runnable() {
+                public void run() { startPlayer(url, run); }
             });
             worker.start();
         }
 
-        private void startPlayer(String url) {
-            Object p = null;
+        private void startPlayer(String url, int run) {
+            Player p = null;
             try {
-                Class manager = Class.forName("javax.microedition.media.Manager");
-                Method create = manager.getMethod("createPlayer", new Class[] { String.class });
-                p = create.invoke(null, new Object[] { url });
-                synchronized (this) { if (stopRequested) { closePlayer(p); return; } player = p; }
-                p.getClass().getMethod("realize", new Class[0]).invoke(p, new Object[0]);
-                p.getClass().getMethod("prefetch", new Class[0]).invoke(p, new Object[0]);
-                synchronized (this) { if (stopRequested) { closePlayer(p); return; } }
-                p.getClass().getMethod("start", new Class[0]).invoke(p, new Object[0]);
+                updatePlayerStatus("Подключение...");
+                p = Manager.createPlayer(url);
+                synchronized (this) {
+                    if (run != generation || stopRequested) {
+                        closePlayer(p);
+                        return;
+                    }
+                    player = p;
+                }
+                p.realize();
+                p.prefetch();
+                synchronized (this) {
+                    if (run != generation || stopRequested) {
+                        if (player == p) player = null;
+                        closePlayer(p);
+                        return;
+                    }
+                }
+                p.start();
                 updatePlayerStatus("Воспроизведение");
             } catch (Exception e) {
-                if (p != null) closePlayer(p);
-                final String message = "Плеер: " + rootMessage(e);
-                updatePlayerStatus(message);
+                if (p != null) {
+                    synchronized (this) { if (player == p) player = null; }
+                    closePlayer(p);
+                }
+                updatePlayerStatus("Ошибка плеера: " + e.toString());
             }
         }
 
         synchronized void stop() {
+            generation++;
             stopRequested = true;
-            final Object p = player;
+            final Player old = player;
             player = null;
-            if (p != null) {
+            if (old != null) {
                 Thread stopper = new Thread(new Runnable() {
-                    public void run() { closePlayer(p); }
+                    public void run() { closePlayer(old); }
                 });
                 stopper.start();
             }
         }
 
-        private void closePlayer(final Object p) {
-            try { p.getClass().getMethod("stop", new Class[0]).invoke(p, new Object[0]); } catch (Exception ignored) {}
-            try { p.getClass().getMethod("deallocate", new Class[0]).invoke(p, new Object[0]); } catch (Exception ignored) {}
-            try { p.getClass().getMethod("close", new Class[0]).invoke(p, new Object[0]); } catch (Exception ignored) {}
-        }
-
-        private String rootMessage(Exception e) {
-            Throwable t = e;
-            if (e instanceof InvocationTargetException) {
-                Throwable cause = ((InvocationTargetException)e).getTargetException();
-                if (cause != null) t = cause;
-            }
-            return t.toString();
+        private void closePlayer(Player p) {
+            try { p.stop(); } catch (Exception ignored) {}
+            try { p.deallocate(); } catch (Exception ignored) {}
+            try { p.close(); } catch (Exception ignored) {}
         }
     }
 
-    public void pauseApp() { }
-    public void destroyApp(boolean unconditional) {
-        if (audio != null) audio.stop();
-    }
-}
