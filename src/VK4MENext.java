@@ -13,8 +13,12 @@ public class VK4MENext extends MIDlet
 
     private Display display;
     private List menu;
+    private VKMenuCanvas menuCanvas;
+    private String currentAvatarUrl = "";
+    private Command avatarOpenCommand;
     private TextBox viewer;
     private Form loginForm;
+    private Form profileForm;
 
     private TextField tokenField;
     private TextField peerField;
@@ -118,6 +122,7 @@ public class VK4MENext extends MIDlet
         openConversationCommand = new Command("Открыть диалог", Command.OK, 1);
         replyCommand = new Command("Ответить", Command.SCREEN, 2);
         openGroupCommand = new Command("Открыть сообщество", Command.OK, 1);
+        avatarOpenCommand = new Command("Открыть аватар", Command.OK, 1);
 
         if (token.length() == 0) {
             showLogin();
@@ -152,6 +157,45 @@ public class VK4MENext extends MIDlet
         display.setCurrent(loginForm);
     }
 
+
+    private class VKMenuCanvas extends Canvas {
+        private int selected = 0;
+        private int top = 0;
+        protected void paint(Graphics g) {
+            int w = getWidth(); int h = getHeight();
+            g.setColor(238, 243, 249); g.fillRect(0, 0, w, h);
+            g.setColor(0, 119, 255); g.fillRect(0, 0, w, 46);
+            g.setColor(255,255,255); g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE));
+            g.drawString("VK", 12, 8, Graphics.TOP | Graphics.LEFT);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+            g.drawString("VK4ME NEXT", 54, 15, Graphics.TOP | Graphics.LEFT);
+            int rowH = 25; int visible = (h - 68) / rowH;
+            if (selected < top) top = selected;
+            if (selected >= top + visible) top = selected - visible + 1;
+            for (int i = top; i < ITEMS.length && i < top + visible; i++) {
+                int y = 52 + (i - top) * rowH;
+                if (i == selected) { g.setColor(0,119,255); g.fillRoundRect(7,y,w-14,22,7,7); g.setColor(255,255,255); }
+                else { g.setColor(255,255,255); g.fillRoundRect(7,y,w-14,22,7,7); g.setColor(42,55,70); }
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, i == selected ? Font.STYLE_BOLD : Font.STYLE_PLAIN, Font.SIZE_SMALL));
+                g.drawString(ITEMS[i], 15, y+5, Graphics.TOP | Graphics.LEFT);
+            }
+            g.setColor(220,230,240); g.fillRect(0,h-14,w,14);
+            g.setColor(70,85,100); g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+            g.drawString("↑↓ Выбор     5 Открыть", 5,h-13,Graphics.TOP|Graphics.LEFT);
+        }
+        protected void keyPressed(int keyCode) {
+            int action = getGameAction(keyCode);
+            if (action == UP || keyCode == KEY_NUM2) { if (selected > 0) selected--; repaint(); }
+            else if (action == DOWN || keyCode == KEY_NUM8) { if (selected < ITEMS.length-1) selected++; repaint(); }
+            else if (action == FIRE || keyCode == KEY_NUM5 || keyCode == -6) {
+                menu.setSelectedIndex(selected, true);
+                commandAction(openCommand, menu);
+            } else if (keyCode == -7) {
+                destroyApp(true); notifyDestroyed();
+            }
+        }
+    }
+
     private void showMenu() {
         menu = new List(
             "VK4ME NEXT 2.0",
@@ -164,8 +208,8 @@ public class VK4MENext extends MIDlet
         menu.setSelectCommand(openCommand);
         menu.addCommand(exitCommand);
         menu.setCommandListener(this);
-
-        display.setCurrent(menu);
+        menuCanvas = new VKMenuCanvas();
+        display.setCurrent(menuCanvas);
     }
 
     public void commandAction(
@@ -212,7 +256,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 6) {
                 showSearchForm();
             } else if (index == 7) {
-                request("users.get?fields=photo_100,city,status,bdate");
+                request("users.get?fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online");
             } else if (index == 8) {
                 pageOffset = 0;
                 pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
@@ -254,6 +298,10 @@ public class VK4MENext extends MIDlet
                 currentDialogPeer = (String)conversationPeerIds.elementAt(selected);
                 request("messages.getHistory?peer_id=" + encode(currentDialogPeer) + "&count=30&extended=1");
             }
+            return;
+        }
+        if (s == profileForm && c == avatarOpenCommand && currentAvatarUrl.length() > 0) {
+            openAvatar(currentAvatarUrl);
             return;
         }
         if (s == viewer && c == replyCommand) {
@@ -324,14 +372,14 @@ public class VK4MENext extends MIDlet
         if (s == friendList && c == openUserCommand) {
             int selected = friendList.getSelectedIndex();
             if (selected >= 0 && selected < friendIds.size()) {
-                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_100,city,status,bdate,online");
+                request("users.get?user_ids=" + encode((String)friendIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online");
             }
             return;
         }
         if (s == userList && c == openUserCommand) {
             int selected = userList.getSelectedIndex();
             if (selected >= 0 && selected < userIds.size()) {
-                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_100,city,status,bdate,online");
+                request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_200_orig,photo_200,photo_100,city,status,bdate,online");
             }
             return;
         }
@@ -497,6 +545,77 @@ public class VK4MENext extends MIDlet
             if (items.size() == 0) out.append("Записей нет.");
             return limitFeedText(out.toString(), 11500);
         } catch (Exception e) { return "Ошибка чтения стены: " + e.toString(); }
+    }
+
+
+    private void showProfile(final String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) { showText(VKFormatter.format("users.get", json)); return; }
+            Vector users = VKJson.getArray(VKJson.asObject(root.get("response")), "items");
+            if (users.size() == 0 && root.get("response") instanceof Vector) users = VKJson.asArray(root.get("response"));
+            if (users.size() == 0) { showText("VK не вернул профиль."); return; }
+            Hashtable user = VKJson.asObject(users.elementAt(0));
+            String name = VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
+            String id = VKJson.getString(user, "id");
+            String photo = VKJson.getString(user, "photo_200_orig");
+            if (photo.length() == 0) photo = VKJson.getString(user, "photo_200");
+            if (photo.length() == 0) photo = VKJson.getString(user, "photo_100");
+            currentAvatarUrl = photo;
+            final String city = VKJson.getString(VKJson.getObject(user, "city"), "title");
+            final String status = VKJson.getString(user, "status");
+            final String online = VKJson.getString(user, "online");
+            final String title = name;
+            final String userId = id;
+            showText("Загружаю аватар профиля...");
+            Thread worker = new Thread(new Runnable() {
+                public void run() {
+                    Image avatar = null;
+                    try { if (currentAvatarUrl.length() > 0) avatar = downloadFeedImage(currentAvatarUrl); } catch (Exception ignored) { }
+                    final Image loaded = avatar;
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            profileForm = new Form("Профиль VK");
+                            if (loaded != null) profileForm.append(new ImageItem(null, loaded, ImageItem.LAYOUT_CENTER, "Аватар недоступен"));
+                            else profileForm.append("[Аватар не загрузился]");
+                            profileForm.append(new StringItem("Имя", title));
+                            profileForm.append(new StringItem("ID", userId));
+                            if (city.length() > 0) profileForm.append(new StringItem("Город", city));
+                            if (status.length() > 0) profileForm.append(new StringItem("Статус", status));
+                            profileForm.append(new StringItem("Статус сети", "1".equals(online) ? "В сети" : "Не в сети"));
+                            if (currentAvatarUrl.length() > 0) profileForm.addCommand(avatarOpenCommand);
+                            profileForm.addCommand(new Command("Назад", Command.BACK, 2));
+                            profileForm.setCommandListener(VK4MENext.this);
+                            display.setCurrent(profileForm);
+                        }
+                    });
+                }
+            });
+            worker.start();
+        } catch (Exception e) { showText("Ошибка профиля: " + e.toString()); }
+    }
+
+    private void openAvatar(final String url) {
+        showText("Открываю аватар...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                final Image avatar = downloadFeedImage(url);
+                display.callSerially(new Runnable() {
+                    public void run() {
+                        if (avatar == null) { showText("Не удалось загрузить аватар."); return; }
+                        Form view = new Form("Аватар VK");
+                        view.append(new ImageItem(null, avatar, ImageItem.LAYOUT_CENTER, "Аватар недоступен"));
+                        view.addCommand(new Command("Назад", Command.BACK, 1));
+                        view.setCommandListener(new CommandListener() {
+                            public void commandAction(Command cmd, Displayable d) { display.setCurrent(profileForm); }
+                        });
+                        display.setCurrent(view);
+                    }
+                });
+            }
+        });
+        worker.start();
     }
 
     private void showFriendResults(String json) {
@@ -1382,7 +1501,9 @@ public class VK4MENext extends MIDlet
 
                     display.callSerially(new Runnable() {
                         public void run() {
-                            if (method.indexOf("users.search") == 0) {
+                            if (method.indexOf("users.get") == 0) {
+                                showProfile(result);
+                            } else if (method.indexOf("users.search") == 0) {
                                 showUserSearchResults(result);
                             } else if (method.indexOf("friends.get") == 0) {
                                 showFriendResults(result);
