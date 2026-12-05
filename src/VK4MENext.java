@@ -1282,8 +1282,8 @@ public class VK4MENext extends MIDlet
                     int total = 0;
                     while ((count = in.read(buffer)) != -1) {
                         total += count;
-                        if (total > 60000) {
-                            throw new IOException("Ответ ленты слишком большой. Уменьши число записей или обнови страницу.");
+                        if (total > 2 * 1024 * 1024) {
+                            throw new IOException("Ответ ленты превышает лимит 2 МБ. Уменьшаю число записей.");
                         }
                         out.write(buffer, 0, count);
                     }
@@ -1371,7 +1371,7 @@ public class VK4MENext extends MIDlet
 
                     while ((count = in.read(buffer)) != -1) {
                         total += count;
-                        if (total > 60000) throw new IOException("Ответ слишком большой. Попробуй обновить раздел.");
+                        if (total > 2 * 1024 * 1024) throw new IOException("Ответ превышает лимит 2 МБ. Попробуй обновить раздел.");
                         out.write(buffer, 0, count);
                     }
 
