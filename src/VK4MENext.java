@@ -409,7 +409,7 @@ public class VK4MENext extends MIDlet
             int index = feedVideoThumbImages.indexOf(selected);
             if (index >= 0 && index < feedVideoTargetUrls.size()) {
                 String target = (String)feedVideoTargetUrls.elementAt(index);
-                if (target.length() > 0 && target.indexOf(".mp4") >= 0) playVideoStream(target);
+                if (target.length() > 0 && target.indexOf(".mp4") >= 0) openVideoInCorePlayer(target);
                 else if (target.length() > 0) { try { platformRequest(target); } catch (Exception e) { showText("Не удалось открыть видео: " + e.toString()); } }
                 else showText("Ссылка на просмотр видео недоступна.");
             }
@@ -678,7 +678,7 @@ public class VK4MENext extends MIDlet
             if (selected >= 0 && selected < videoStreamUrls.size()) {
                 currentVideoWebUrl = (String)videoWebUrls.elementAt(selected);
                 String stream = (String)videoStreamUrls.elementAt(selected);
-                if (stream.length() > 0) playVideoStream(stream);
+                if (stream.length() > 0) openVideoInCorePlayer(stream);
                 else showVideoWebFallback(selected);
             }
             return;
@@ -1279,6 +1279,20 @@ public class VK4MENext extends MIDlet
     private void closeMusicPlayer() {
         try { if (musicPlayer != null) { musicPlayer.stop(); musicPlayer.close(); } } catch (Exception ignored) { }
         musicPlayer = null; musicPaused = false;
+    }
+
+    private void openVideoInCorePlayer(String streamUrl) {
+        if (streamUrl == null || streamUrl.length() == 0) {
+            showText("Прямая ссылка на видео отсутствует.");
+            return;
+        }
+        try {
+            // Hand the direct stream URL to Symbian's registered external handler.
+            // CorePlayer must be installed and associated with the video URL/file type.
+            platformRequest(streamUrl);
+        } catch (Exception e) {
+            showText("Не удалось передать видео внешнему проигрывателю. Проверь, установлен ли CorePlayer и назначен ли он для MP4.\\n\\n" + e.toString());
+        }
     }
 
     private void playVideoStream(final String streamUrl) {
