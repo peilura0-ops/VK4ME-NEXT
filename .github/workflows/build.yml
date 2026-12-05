@@ -23,10 +23,10 @@ jobs:
       - name: Download Java ME build tools
         run: |
           mkdir -p tools/lib tools/proguard
-          curl -fL https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o tools/ecj.jar
-          curl -fL https://repo1.maven.org/maven2/org/microemu/cldcapi11/2.0.4/cldcapi11-2.0.4.jar -o tools/lib/cldcapi11.jar
-          curl -fL https://repo1.maven.org/maven2/org/microemu/midpapi20/2.0.4/midpapi20-2.0.4.jar -o tools/lib/midpapi20.jar
-          curl -fL https://github.com/Guardsquare/proguard/releases/download/v7.8.2/proguard-7.8.2.zip -o tools/proguard.zip
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fL https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o tools/ecj.jar
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fL https://repo.maven.apache.org/maven2/org/microemu/cldcapi11/2.0.4/cldcapi11-2.0.4.jar -o tools/lib/cldcapi11.jar
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fL https://repo.maven.apache.org/maven2/org/microemu/midpapi20/2.0.4/midpapi20-2.0.4.jar -o tools/lib/midpapi20.jar
+          curl --retry 5 --retry-all-errors --retry-delay 2 -fL https://github.com/Guardsquare/proguard/releases/download/v7.8.2/proguard-7.8.2.zip -o tools/proguard.zip
           unzip -q tools/proguard.zip -d tools/proguard
 
       - name: Prepare optional MMAPI compile-time stubs
