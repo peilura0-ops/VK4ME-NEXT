@@ -9,7 +9,7 @@ import java.util.Hashtable;
 import java.util.Vector;
 
 public class VK4MENext extends MIDlet
-        implements CommandListener {
+        implements CommandListener, ItemCommandListener {
 
     private Display display;
     private List menu;
@@ -65,6 +65,11 @@ public class VK4MENext extends MIDlet
     private Command newsNextCommand;
     private String newsNextFrom = "";
     private Form newsForm;
+    private Vector feedPhotoImages = new Vector();
+    private PhotoViewerCanvas photoViewerCanvas;
+    private Command photoNextCommand;
+    private Command photoPreviousCommand;
+    private Command photoBackCommand;
     private String currentMethod = null;
     private String token = "";
 
@@ -123,6 +128,9 @@ public class VK4MENext extends MIDlet
         replyCommand = new Command("Ответить", Command.SCREEN, 2);
         openGroupCommand = new Command("Открыть сообщество", Command.OK, 1);
         avatarOpenCommand = new Command("Открыть аватар", Command.OK, 1);
+        photoNextCommand = new Command("Следующее", Command.SCREEN, 2);
+        photoPreviousCommand = new Command("Предыдущее", Command.SCREEN, 2);
+        photoBackCommand = new Command("Назад", Command.BACK, 1);
 
         if (token.length() == 0) {
             showLogin();
@@ -196,6 +204,67 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private class PhotoViewerCanvas extends Canvas {
+        private Vector images;
+        private int index;
+
+        PhotoViewerCanvas(Vector values, int start) {
+            images = values;
+            index = start;
+            setFullScreenMode(true);
+            addCommand(photoPreviousCommand);
+            addCommand(photoNextCommand);
+            addCommand(photoBackCommand);
+            setCommandListener(VK4MENext.this);
+        }
+
+        void move(int delta) {
+            if (images == null || images.size() == 0) return;
+            index += delta;
+            if (index < 0) index = images.size() - 1;
+            if (index >= images.size()) index = 0;
+            repaint();
+        }
+
+        protected void paint(Graphics g) {
+            int w = getWidth();
+            int h = getHeight();
+            g.setColor(0x000000);
+            g.fillRect(0, 0, w, h);
+            if (images == null || images.size() == 0) {
+                g.setColor(0xFFFFFF);
+                g.drawString("Фото недоступно", w / 2, h / 2, Graphics.HCENTER | Graphics.BASELINE);
+                return;
+            }
+            Image image = (Image)images.elementAt(index);
+            int x = (w - image.getWidth()) / 2;
+            int y = (h - image.getHeight()) / 2;
+            g.drawImage(image, x, y, Graphics.TOP | Graphics.LEFT);
+            g.setColor(0xFFFFFF);
+            g.drawString((index + 1) + " / " + images.size(), w / 2, h - 4, Graphics.HCENTER | Graphics.BOTTOM);
+        }
+
+        protected void keyPressed(int keyCode) {
+            int action = getGameAction(keyCode);
+            if (action == LEFT || keyCode == KEY_NUM4) move(-1);
+            else if (action == RIGHT || keyCode == KEY_NUM6) move(1);
+        }
+    }
+
+    public void itemCommandAction(Item item, Command command) {
+        if (command != photoOpenCommand || !(item instanceof ImageItem)) return;
+        Image selected = ((ImageItem)item).getImage();
+        int index = feedPhotoImages.indexOf(selected);
+        if (index < 0) index = 0;
+        openPhotoViewer(index);
+    }
+
+    private void openPhotoViewer(int index) {
+        if (feedPhotoImages.size() == 0) return;
+        photoViewerCanvas = new PhotoViewerCanvas(feedPhotoImages, index);
+        display.setCurrent(photoViewerCanvas);
+    }
+
     private void showMenu() {
         menu = new List(
             "VK4ME NEXT 2.0",
@@ -214,6 +283,13 @@ public class VK4MENext extends MIDlet
 
     public void commandAction(
             Command c, Displayable s) {
+
+        if (s == photoViewerCanvas) {
+            if (c == photoNextCommand) photoViewerCanvas.move(1);
+            else if (c == photoPreviousCommand) photoViewerCanvas.move(-1);
+            else if (c == photoBackCommand) display.setCurrent(newsForm);
+            return;
+        }
 
         if (c == exitCommand) {
             destroyApp(true);
@@ -1272,6 +1348,7 @@ public class VK4MENext extends MIDlet
                     display.callSerially(new Runnable() {
                         public void run() {
                             newsForm = new Form("Новости VK");
+                            feedPhotoImages.removeAllElements();
                             for (int i = 0; i < bodies.size(); i++) {
                                 Image avatar = (Image)finalAvatars.elementAt(i);
                                 if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
@@ -1279,7 +1356,11 @@ public class VK4MENext extends MIDlet
                                 Vector images = (Vector)finalImages.elementAt(i);
                                 for (int j = 0; j < images.size(); j++) {
                                     Image image = (Image)images.elementAt(j);
-                                    newsForm.append(new ImageItem(null, image, ImageItem.LAYOUT_CENTER, "Фото недоступно"));
+                                    feedPhotoImages.addElement(image);
+                                    ImageItem photoItem = new ImageItem(null, image, ImageItem.LAYOUT_CENTER, "Фото недоступно");
+                                    photoItem.setDefaultCommand(photoOpenCommand);
+                                    photoItem.setItemCommandListener(VK4MENext.this);
+                                    newsForm.append(photoItem);
                                 }
                                 newsForm.append(new StringItem(null, " "));
                             }
