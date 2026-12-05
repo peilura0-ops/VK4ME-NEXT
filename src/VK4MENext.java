@@ -1211,6 +1211,7 @@ public class VK4MENext extends MIDlet
                 final Vector titles = new Vector();
                 final Vector bodies = new Vector();
                 final Vector photoLists = new Vector();
+                final Vector avatarUrls = new Vector();
                 try {
                     Hashtable root = VKJson.asObject(VKJson.parse(json));
                     Hashtable response = VKJson.getObject(root, "response");
@@ -1242,23 +1243,30 @@ public class VK4MENext extends MIDlet
                         count = VKJson.getString(reposts, "count");
                         if (count.length() > 0) body.append("   Репосты: ").append(count);
                         titles.addElement("Запись " + (i + 1));
-                        bodies.addElement(limitFeedText(body.toString(), 1800));
+                        bodies.addElement(body.toString());
+                        avatarUrls.addElement(feedAvatarUrl(post, profiles, groups));
 
                         Vector urls = new Vector();
                         Vector attachments = VKJson.getArray(post, "attachments");
-                        for (int j = 0; j < attachments.size() && photoBudget > 0; j++) {
+                        int postPhotoCount = 0;
+                        for (int j = 0; j < attachments.size() && postPhotoCount < 4; j++) {
                             Hashtable attachment = VKJson.asObject(attachments.elementAt(j));
                             if (!"photo".equals(VKJson.getString(attachment, "type"))) continue;
                             Hashtable photo = VKJson.getObject(attachment, "photo");
                             String photoUrl = feedPhotoUrl(VKJson.getArray(photo, "sizes"));
                             if (photoUrl.length() > 0) {
                                 urls.addElement(photoUrl);
-                                photoBudget--;
+                                postPhotoCount++;
                             }
                         }
                         photoLists.addElement(urls);
                     }
 
+                    Vector loadedAvatars = new Vector();
+                    for (int i = 0; i < avatarUrls.size(); i++) {
+                        String avatarUrl = (String)avatarUrls.elementAt(i);
+                        loadedAvatars.addElement(avatarUrl.length() > 0 ? downloadFeedImage(avatarUrl) : null);
+                    }
                     Vector loadedImages = new Vector();
                     for (int i = 0; i < photoLists.size(); i++) {
                         Vector urls = (Vector)photoLists.elementAt(i);
@@ -1271,10 +1279,13 @@ public class VK4MENext extends MIDlet
                     }
 
                     final Vector finalImages = loadedImages;
+                    final Vector finalAvatars = loadedAvatars;
                     display.callSerially(new Runnable() {
                         public void run() {
                             newsForm = new Form("Новости VK");
                             for (int i = 0; i < bodies.size(); i++) {
+                                Image avatar = (Image)finalAvatars.elementAt(i);
+                                if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
                                 newsForm.append(new StringItem(null, (String)bodies.elementAt(i)));
                                 Vector images = (Vector)finalImages.elementAt(i);
                                 for (int j = 0; j < images.size(); j++) {
@@ -1325,6 +1336,49 @@ public class VK4MENext extends MIDlet
     private String feedPhotoUrl(Vector sizes) {
         String small = "";
         String medium = "";
+        String large = "";
+        String any = "";
+        for (int i = 0; i < sizes.size(); i++) {
+            Hashtable size = VKJson.asObject(sizes.elementAt(i));
+            String type = VKJson.getString(size, "type");
+            String url = VKJson.getString(size, "url");
+            if (url.length() == 0) continue;
+            if (any.length() == 0) any = url;
+            if ("m".equals(type) || "q".equals(type)) small = url;
+            if ("x".equals(type)) medium = url;
+            if ("y".equals(type) || "z".equals(type) || "w".equals(type)) large = url;
+        }
+        if (medium.length() > 0) return medium;
+        if (large.length() > 0) return large;
+        if (small.length() > 0) return small;
+        return any;
+    }
+
+    private String feedAvatarUrl(Hashtable post, Vector profiles, Vector groups) {
+        String source = VKJson.getString(post, "source_id");
+        if (source.length() == 0) source = VKJson.getString(post, "owner_id");
+        for (int i = 0; i < profiles.size(); i++) {
+            Hashtable user = VKJson.asObject(profiles.elementAt(i));
+            if (source.equals(VKJson.getString(user, "id"))) {
+                String url = VKJson.getString(user, "photo_100");
+                if (url.length() == 0) url = VKJson.getString(user, "photo_50");
+                return url;
+            }
+        }
+        for (int i = 0; i < groups.size(); i++) {
+            Hashtable group = VKJson.asObject(groups.elementAt(i));
+            if (source.equals("-" + VKJson.getString(group, "id"))) {
+                String url = VKJson.getString(group, "photo_100");
+                if (url.length() == 0) url = VKJson.getString(group, "photo_50");
+                return url;
+            }
+        }
+        return "";
+    }
+
+    private Image downloadFeedImage(String url) {
+        String small = "";
+        String medium = "";
         String any = "";
         for (int i = 0; i < sizes.size(); i++) {
             Hashtable size = VKJson.asObject(sizes.elementAt(i));
@@ -1350,7 +1404,7 @@ public class VK4MENext extends MIDlet
             int status = con.getResponseCode();
             if (status < 200 || status >= 300) return null;
             int length = (int)con.getLength();
-            if (length > 100000) return null;
+            if (length > 250000) return null;
             in = con.openInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[1024];
@@ -1358,7 +1412,7 @@ public class VK4MENext extends MIDlet
             int total = 0;
             while ((count = in.read(buffer)) != -1) {
                 total += count;
-                if (total > 100000) return null;
+                if (total > 250000) return null;
                 out.write(buffer, 0, count);
             }
             byte[] data = out.toByteArray();
