@@ -2,7 +2,7 @@ name: Build VK4ME NEXT
 
 on:
   push:
-    branches: [main]
+    branches: [main, ui-drawer-music-player]
   workflow_dispatch:
 
 jobs:
@@ -21,20 +21,51 @@ jobs:
 
       - name: Download J2ME tools
         run: |
-          mkdir -p tools/lib tools/proguard
+          mkdir -p tools/lib tools/proguard build/stubs-src/javax/microedition/media build/stubs build/classes
           curl -fL https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o tools/ecj.jar
           curl -fL https://repo1.maven.org/maven2/org/microemu/cldcapi11/2.0.4/cldcapi11-2.0.4.jar -o tools/lib/cldcapi11.jar
           curl -fL https://repo1.maven.org/maven2/org/microemu/midpapi20/2.0.4/midpapi20-2.0.4.jar -o tools/lib/midpapi20.jar
           curl -fL https://github.com/Guardsquare/proguard/releases/download/v7.8.2/proguard-7.8.2.zip -o tools/proguard.zip
           unzip -q tools/proguard.zip -d tools/proguard
 
+      - name: Create compile-only MMAPI signatures
+        run: |
+          cat > build/stubs-src/javax/microedition/media/MediaException.java <<'EOF'
+          package javax.microedition.media;
+          public class MediaException extends Exception {
+              public MediaException() { super(); }
+              public MediaException(String message) { super(message); }
+          }
+          EOF
+          cat > build/stubs-src/javax/microedition/media/Player.java <<'EOF'
+          package javax.microedition.media;
+          public interface Player {
+              void realize() throws MediaException;
+              void prefetch() throws MediaException;
+              void start() throws MediaException;
+              void stop() throws MediaException;
+              void deallocate();
+              void close();
+          }
+          EOF
+          cat > build/stubs-src/javax/microedition/media/Manager.java <<'EOF'
+          package javax.microedition.media;
+          import java.io.IOException;
+          public class Manager {
+              public static Player createPlayer(String locator)
+                  throws IOException, MediaException { return null; }
+          }
+          EOF
+          java -jar tools/ecj.jar -nowarn -source 1.3 -target 1.1 \
+            -bootclasspath tools/lib/cldcapi11.jar:tools/lib/midpapi20.jar \
+            -d build/stubs build/stubs-src/javax/microedition/media/*.java
+
       - name: Compile MIDlet
         run: |
-          mkdir -p build/classes
           java -jar tools/ecj.jar -nowarn \
             -source 1.3 -target 1.1 \
             -bootclasspath tools/lib/cldcapi11.jar:tools/lib/midpapi20.jar \
-            -classpath tools/lib/cldcapi11.jar:tools/lib/midpapi20.jar \
+            -classpath tools/lib/cldcapi11.jar:tools/lib/midpapi20.jar:build/stubs \
             -d build/classes src/*.java
 
       - name: Preverify MIDlet
@@ -45,6 +76,7 @@ jobs:
             -outjars build/preverified.jar \
             -libraryjars tools/lib/cldcapi11.jar \
             -libraryjars tools/lib/midpapi20.jar \
+            -libraryjars build/stubs \
             -microedition \
             -dontshrink \
             -dontoptimize \
@@ -65,5 +97,5 @@ jobs:
       - name: Upload JAR and JAD
         uses: actions/upload-artifact@v4
         with:
-          name: VK4ME-NEXT
+          name: VK4ME-NEXT-drawer-player
           path: dist/
