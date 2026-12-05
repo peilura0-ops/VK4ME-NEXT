@@ -964,7 +964,7 @@ public class VK4MENext extends MIDlet
             int max = 29;
             int start = 0;
             while (start < text.length()) {
-                int end = text.indexOf('\\n', start);
+                int end = text.indexOf('\n', start);
                 if (end < 0) end = text.length();
                 String paragraph = text.substring(start,end);
                 if (paragraph.length() == 0) lines.addElement(" ");
