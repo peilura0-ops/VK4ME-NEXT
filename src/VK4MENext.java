@@ -284,49 +284,146 @@ public class VK4MENext extends MIDlet
     private class VKMenuCanvas extends Canvas {
         private int selected = 0;
         private int top = 0;
-        private String[] marks = { "N", "M", "!", "D", ">", "F", "?", "P", "O", "G", "!", "S", "♪", "V", "*", "X" };
-        protected void paint(Graphics g) {
-            int w = getWidth(); int h = getHeight();
-            g.setColor(238, 243, 249); g.fillRect(0, 0, w, h);
-            g.setColor(0, 119, 255); g.fillRect(0, 0, w, 48);
-            g.setColor(255,255,255);
-            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE));
-            g.drawString("ВКонтакте", 10, 5, Graphics.TOP | Graphics.LEFT);
-            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-            g.drawString("VK4ME  •  Nokia 240×320", 11, 29, Graphics.TOP | Graphics.LEFT);
-            g.setColor(95,112,130);
-            g.drawString("ГЛАВНОЕ МЕНЮ", 12, 51, Graphics.TOP | Graphics.LEFT);
-            int rowH = 25; int visible = (h - 98) / rowH;
-            if (visible < 1) visible = 1;
-            if (selected < top) top = selected;
-            if (selected >= top + visible) top = selected - visible + 1;
-            for (int i = top; i < ITEMS.length && i < top + visible; i++) {
-                int y = 68 + (i - top) * rowH;
-                g.setColor(255,255,255); g.fillRoundRect(7,y,w-14,23,5,5);
-                if (i == selected) {
-                    g.setColor(0,119,255); g.fillRoundRect(7,y,4,23,3,3);
-                    g.setColor(0,119,255);
-                } else g.setColor(88,105,124);
-                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
-                g.drawString(marks[i], 17, y+5, Graphics.TOP | Graphics.LEFT);
-                g.setColor(35,48,62);
-                g.setFont(Font.getFont(Font.FACE_SYSTEM, i == selected ? Font.STYLE_BOLD : Font.STYLE_PLAIN, Font.SIZE_SMALL));
-                g.drawString(ITEMS[i], 36, y+5, Graphics.TOP | Graphics.LEFT);
-                g.setColor(226,232,239); g.drawLine(35,y+22,w-10,y+22);
-            }
-            g.setColor(0,119,255); g.fillRect(0,h-22,w,22);
-            g.setColor(255,255,255); g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
-            g.drawString("2/8 Выбор     5 Открыть     * Выход", 5,h-19,Graphics.TOP|Graphics.LEFT);
+        private boolean drawerOpen = false;
+        private int drawerOffset = 0;
+        private int drawerWidth() {
+            int width = getWidth() - 24;
+            if (width > 190) width = 190;
+            if (width < 150) width = getWidth();
+            return width;
         }
+        private String[] marks = {
+            "N","M","!","D",">","F","?","P","O",
+            "G","!","S","♪","V","*","X","▶","↪"
+        };
+
+        protected void paint(Graphics g) {
+            int w = getWidth();
+            int h = getHeight();
+            g.setColor(238,243,249);
+            g.fillRect(0,0,w,h);
+
+            g.setColor(0,119,255);
+            g.fillRect(0,0,w,54);
+            g.setColor(255,255,255);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_LARGE));
+            g.drawString("ВКонтакте",12,7,Graphics.TOP|Graphics.LEFT);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+            g.drawString("VK4ME NEXT",13,32,Graphics.TOP|Graphics.LEFT);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_LARGE));
+            g.drawString("≡",w-29,9,Graphics.TOP|Graphics.LEFT);
+
+            if (!drawerOpen && drawerOffset == 0) {
+                g.setColor(80,98,118);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_SMALL));
+                g.drawString("ГЛАВНАЯ",14,70,Graphics.TOP|Graphics.LEFT);
+                g.setColor(255,255,255);
+                g.fillRoundRect(9,94,w-18,62,8,8);
+                g.setColor(0,119,255);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_MEDIUM));
+                g.drawString("☰  Открыть меню",20,108,Graphics.TOP|Graphics.LEFT);
+                g.setColor(70,87,105);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+                g.drawString("Новости • сообщения • профили",20,135,Graphics.TOP|Graphics.LEFT);
+                g.setColor(255,255,255);
+                g.fillRoundRect(9,168,w-18,48,8,8);
+                g.setColor(45,61,79);
+                g.drawString("Выбери раздел в боковой панели",18,184,Graphics.TOP|Graphics.LEFT);
+                g.drawString("Клавиши 2/8 — навигация, 5 — открыть",18,199,Graphics.TOP|Graphics.LEFT);
+            }
+
+            if (drawerOpen || drawerOffset > 0) {
+                int dw = drawerWidth();
+                int x = drawerOffset - dw;
+                if (x < 0) {
+                    g.setColor(35,48,65);
+                    g.fillRect(0,54,w,h-76);
+                }
+                g.setColor(255,255,255);
+                g.fillRect(x,54,dw,h-76);
+                g.setColor(0,119,255);
+                g.fillRect(x,54,dw,38);
+                g.setColor(255,255,255);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_SMALL));
+                g.drawString("РАЗДЕЛЫ VK",x+10,66,Graphics.TOP|Graphics.LEFT);
+
+                int rowH = 23;
+                int visible = (h-76-42)/rowH;
+                if (visible < 1) visible = 1;
+                if (selected < top) top = selected;
+                if (selected >= top+visible) top = selected-visible+1;
+                for (int i=top; i<ITEMS.length && i<top+visible; i++) {
+                    int y = 94+(i-top)*rowH;
+                    if (i == selected) {
+                        g.setColor(226,240,255);
+                        g.fillRect(x,y,dw,rowH);
+                        g.setColor(0,119,255);
+                        g.fillRect(x,y,3,rowH);
+                    }
+                    g.setColor(i == selected ? 0 : 76,
+                               i == selected ? 91 : 91,
+                               i == selected ? 150 : 108);
+                    g.setFont(Font.getFont(Font.FACE_SYSTEM,
+                        i == selected ? Font.STYLE_BOLD : Font.STYLE_PLAIN,
+                        Font.SIZE_SMALL));
+                    g.drawString(marks[i],x+10,y+5,Graphics.TOP|Graphics.LEFT);
+                    g.drawString(ITEMS[i],x+29,y+5,Graphics.TOP|Graphics.LEFT);
+                }
+            }
+
+            g.setColor(0,119,255);
+            g.fillRect(0,h-22,w,22);
+            g.setColor(255,255,255);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+            if (drawerOpen || drawerOffset > 0)
+                g.drawString("2/8 Выбор   5 Открыть   Назад",5,h-19,Graphics.TOP|Graphics.LEFT);
+            else
+                g.drawString("Меню                 Выход",5,h-19,Graphics.TOP|Graphics.LEFT);
+        }
+
+        private void animateDrawer(boolean open) {
+            int target = open ? drawerWidth() : 0;
+            int start = drawerOffset;
+            int steps = 5;
+            for (int i=1;i<=steps;i++) {
+                drawerOffset = start + ((target-start)*i)/steps;
+                repaint();
+                serviceRepaints();
+                try { Thread.sleep(18); } catch (Exception e) {}
+            }
+            drawerOpen = open;
+            drawerOffset = target;
+            repaint();
+        }
+
         protected void keyPressed(int keyCode) {
             int action = getGameAction(keyCode);
-            if (action == UP || keyCode == KEY_NUM2) { if (selected > 0) selected--; repaint(); }
-            else if (action == DOWN || keyCode == KEY_NUM8) { if (selected < ITEMS.length-1) selected++; repaint(); }
-            else if (action == FIRE || keyCode == KEY_NUM5 || keyCode == -6) {
-                menu.setSelectedIndex(selected, true);
-                commandAction(openCommand, menu);
-            } else if (keyCode == -7) {
-                destroyApp(true); notifyDestroyed();
+            if (keyCode == -6 || keyCode == KEY_NUM0) {
+                if (!drawerOpen) animateDrawer(true);
+                else animateDrawer(false);
+                return;
+            }
+            if (keyCode == -7) {
+                if (drawerOpen) animateDrawer(false);
+                else { destroyApp(true); notifyDestroyed(); }
+                return;
+            }
+            if (drawerOpen) {
+                if (action == UP || keyCode == KEY_NUM2) {
+                    if (selected > 0) selected--;
+                    repaint();
+                } else if (action == DOWN || keyCode == KEY_NUM8) {
+                    if (selected < ITEMS.length-1) selected++;
+                    repaint();
+                } else if (action == FIRE || keyCode == KEY_NUM5) {
+                    menu.setSelectedIndex(selected,true);
+                    animateDrawer(false);
+                    commandAction(openCommand,menu);
+                } else if (action == RIGHT || keyCode == KEY_NUM6) {
+                    animateDrawer(false);
+                }
+            } else if (action == FIRE || keyCode == KEY_NUM5 || action == RIGHT) {
+                animateDrawer(true);
             }
         }
     }
