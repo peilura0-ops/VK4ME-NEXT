@@ -70,6 +70,10 @@ public class VK4MENext extends MIDlet
     private Command photoNextCommand;
     private Command photoPreviousCommand;
     private Command photoBackCommand;
+    private Form downloadForm;
+    private StringItem downloadStatus;
+    private Gauge downloadGauge;
+
     private String currentMethod = null;
     private String token = "";
 
@@ -263,6 +267,105 @@ public class VK4MENext extends MIDlet
         if (feedPhotoImages.size() == 0) return;
         photoViewerCanvas = new PhotoViewerCanvas(feedPhotoImages, index);
         display.setCurrent(photoViewerCanvas);
+    }
+
+    private void beginDownloadProgress(final String label) {
+        display.callSerially(new Runnable() {
+            public void run() {
+                downloadForm = new Form("Загрузка");
+                downloadStatus = new StringItem(null, label + "\nПодключение...");
+                downloadGauge = new Gauge("Сеть", false, Gauge.INDEFINITE, Gauge.CONTINUOUS_RUNNING);
+                downloadForm.append(downloadStatus);
+                downloadForm.append(downloadGauge);
+                downloadForm.addCommand(new Command("Скрыть", Command.BACK, 1));
+                downloadForm.setCommandListener(new CommandListener() {
+                    public void commandAction(Command c, Displayable d) {
+                        if (viewer != null) display.setCurrent(viewer);
+                        else if (menuCanvas != null) display.setCurrent(menuCanvas);
+                        else display.setCurrent(menu);
+                    }
+                });
+                display.setCurrent(downloadForm);
+            }
+        });
+    }
+
+    private void updateDownloadProgress(final String label, final long received,
+                                        final long expected, final int attempt,
+                                        final String state) {
+        final String message;
+        if (expected > 0) {
+            message = label + "\nПолучено: " + (received / 1024) + " КБ из " +
+                (expected / 1024) + " КБ\nПопытка: " + attempt + "/4\n" + state;
+        } else {
+            message = label + "\nПолучено: " + (received / 1024) +
+                " КБ\nПопытка: " + attempt + "/4\n" + state;
+        }
+        display.callSerially(new Runnable() {
+            public void run() {
+                if (downloadStatus != null) downloadStatus.setText(message);
+                if (downloadGauge != null) {
+                    downloadGauge.setValue(Gauge.CONTINUOUS_RUNNING);
+                }
+            }
+        });
+    }
+
+    private byte[] downloadBytesWithRetry(String url, String label) throws Exception {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        int attempt = 0;
+        long expectedTotal = -1;
+        while (attempt < 4) {
+            attempt++;
+            HttpConnection con = null;
+            InputStream in = null;
+            long receivedThisAttempt = 0;
+            long expectedThisAttempt = -1;
+            try {
+                con = (HttpConnection)Connector.open(url);
+                con.setRequestMethod(HttpConnection.GET);
+                con.setRequestProperty("User-Agent", "VK4ME-NEXT/0.4");
+                if (data.size() > 0) {
+                    con.setRequestProperty("Range", "bytes=" + data.size() + "-");
+                }
+                int status = con.getResponseCode();
+                if (status == HttpConnection.HTTP_PARTIAL) {
+                    expectedThisAttempt = con.getLength();
+                    if (expectedThisAttempt >= 0) expectedTotal = data.size() + expectedThisAttempt;
+                } else if (status == HttpConnection.HTTP_OK) {
+                    if (data.size() > 0) data.reset();
+                    expectedThisAttempt = con.getLength();
+                    expectedTotal = expectedThisAttempt;
+                } else {
+                    throw new IOException("HTTP " + status);
+                }
+                in = con.openInputStream();
+                byte[] buffer = new byte[1024];
+                int count;
+                updateDownloadProgress(label, data.size(), expectedTotal, attempt, "Загрузка...");
+                while ((count = in.read(buffer)) != -1) {
+                    data.write(buffer, 0, count);
+                    receivedThisAttempt += count;
+                    updateDownloadProgress(label, data.size(), expectedTotal, attempt, "Загрузка...");
+                }
+                if (expectedThisAttempt >= 0 && receivedThisAttempt < expectedThisAttempt) {
+                    throw new IOException("Соединение оборвалось: получено " +
+                        receivedThisAttempt + " из " + expectedThisAttempt + " байт");
+                }
+                if (data.size() == 0) throw new IOException("Сервер вернул пустой файл");
+                updateDownloadProgress(label, data.size(), expectedTotal, attempt, "Загрузка завершена");
+                return data.toByteArray();
+            } catch (Exception e) {
+                if (attempt >= 4) throw e;
+                updateDownloadProgress(label, data.size(), expectedTotal, attempt,
+                    "Связь прервана. Продолжаю загрузку...");
+                try { Thread.sleep(1200L * attempt); } catch (InterruptedException ignored) { }
+            } finally {
+                try { if (in != null) in.close(); } catch (Exception ignored) { }
+                try { if (con != null) con.close(); } catch (Exception ignored) { }
+            }
+        }
+        throw new IOException("Не удалось завершить загрузку");
     }
 
     private void showMenu() {
@@ -825,16 +928,8 @@ public class VK4MENext extends MIDlet
                 InputStream in = null;
                 try {
                     String url = API + method + "&access_token=" + encode(token) + "&v=" + VERSION;
-                    con = (HttpConnection)Connector.open(url);
-                    con.setRequestMethod(HttpConnection.GET);
-                    int status = con.getResponseCode();
-                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
-                    in = con.openInputStream();
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    byte[] buffer = new byte[512];
-                    int n; int total = 0;
-                    while ((n = in.read(buffer)) != -1) { out.write(buffer, 0, n); total += n; }
-                    final String json = new String(out.toByteArray(), "UTF-8");
+                    byte[] responseData = downloadBytesWithRetry(url, "Список фотографий");
+                    final String json = new String(responseData, "UTF-8");
                     display.callSerially(new Runnable() {
                         public void run() { showPhotoList(json); }
                     });
@@ -902,12 +997,8 @@ public class VK4MENext extends MIDlet
                 HttpConnection con = null;
                 InputStream in = null;
                 try {
-                    con = (HttpConnection)Connector.open(url);
-                    con.setRequestMethod(HttpConnection.GET);
-                    int status = con.getResponseCode();
-                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
-                    in = con.openInputStream();
-                    Image image = Image.createImage(in);
+                    byte[] photoData = downloadBytesWithRetry(url, "Открываю фотографию");
+                    Image image = Image.createImage(photoData, 0, photoData.length);
                     final Image loaded = image;
                     display.callSerially(new Runnable() {
                         public void run() {
@@ -1466,21 +1557,7 @@ public class VK4MENext extends MIDlet
         HttpConnection con = null;
         InputStream in = null;
         try {
-            con = (HttpConnection)Connector.open(url);
-            con.setRequestMethod(HttpConnection.GET);
-            con.setRequestProperty("User-Agent", "VK4ME-NEXT/0.4");
-            int status = con.getResponseCode();
-            if (status < 200 || status >= 300) return null;
-            in = con.openInputStream();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[1024];
-            int count;
-            int total = 0;
-            while ((count = in.read(buffer)) != -1) {
-                total += count;
-                out.write(buffer, 0, count);
-            }
-            byte[] data = out.toByteArray();
+            byte[] data = downloadBytesWithRetry(url, "Фото в ленте");
             if (data.length == 0) return null;
             return Image.createImage(data, 0, data.length);
         } catch (Exception e) {
@@ -1507,22 +1584,8 @@ public class VK4MENext extends MIDlet
                 try {
                     String url = API + method + "&access_token=" +
                         encode(token) + "&v=" + VERSION;
-                    con = (HttpConnection)Connector.open(url);
-                    con.setRequestMethod(HttpConnection.GET);
-                    int status = con.getResponseCode();
-                    if (status < 200 || status >= 300) {
-                        throw new IOException("HTTP " + status);
-                    }
-                    in = con.openInputStream();
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    byte[] buffer = new byte[512];
-                    int count;
-                    int total = 0;
-                    while ((count = in.read(buffer)) != -1) {
-                        total += count;
-                        out.write(buffer, 0, count);
-                    }
-                    final String result = new String(out.toByteArray(), "UTF-8");
+                    byte[] responseData = downloadBytesWithRetry(url, "Лента VK");
+                    final String result = new String(responseData, "UTF-8");
                     display.callSerially(new Runnable() {
                         public void run() {
                             try {
@@ -1574,35 +1637,8 @@ public class VK4MENext extends MIDlet
                         + "&access_token=" + encode(token)
                         + "&v=" + VERSION;
 
-                    con = (HttpConnection)
-                        Connector.open(url);
-
-                    con.setRequestMethod(
-                        HttpConnection.GET);
-
-                    int status = con.getResponseCode();
-
-                    if (status < 200 || status >= 300) {
-                        throw new IOException(
-                            "HTTP " + status);
-                    }
-
-                    in = con.openInputStream();
-
-                    ByteArrayOutputStream out =
-                        new ByteArrayOutputStream();
-
-                    byte[] buffer = new byte[512];
-                    int count;
-                    int total = 0;
-
-                    while ((count = in.read(buffer)) != -1) {
-                        total += count;
-                        out.write(buffer, 0, count);
-                    }
-
-                    final String result =
-                        new String(out.toByteArray(), "UTF-8");
+                    byte[] responseData = downloadBytesWithRetry(url, "Запрос VK");
+                    final String result = new String(responseData, "UTF-8");
 
                     display.callSerially(new Runnable() {
                         public void run() {
