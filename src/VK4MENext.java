@@ -197,7 +197,7 @@ public class VK4MENext extends MIDlet
             int index = menu.getSelectedIndex();
             if (index == 0) {
                 newsNextFrom = "";
-                requestNews("newsfeed.get?filters=post&count=10&extended=1");
+                requestNews("newsfeed.get?filters=post&count=5&extended=1");
             } else if (index == 1) {
                 request("messages.getConversations?count=30&extended=1");
             } else if (index == 2) {
@@ -348,11 +348,11 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == newsForm && c == newsNextCommand && newsNextFrom.length() > 0) {
-            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=5&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
-            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=5&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == nextPageCommand && pagedMethod != null) {
@@ -366,7 +366,7 @@ public class VK4MENext extends MIDlet
         }
         if (s == newsForm && c == refreshCommand && currentMethod != null) {
             newsNextFrom = "";
-            requestNews("newsfeed.get?filters=post&count=10&extended=1");
+            requestNews("newsfeed.get?filters=post&count=5&extended=1");
             return;
         }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
@@ -1302,10 +1302,24 @@ public class VK4MENext extends MIDlet
                     });
                 } catch (Exception e) {
                     final String error = e.toString();
+                    final String retryMethod;
+                    if (error.indexOf("Ответ ленты слишком большой") >= 0 &&
+                            method.indexOf("count=5") >= 0) {
+                        retryMethod = method.replace("count=5", "count=3");
+                    } else if (error.indexOf("Ответ ленты слишком большой") >= 0 &&
+                            method.indexOf("count=3") >= 0) {
+                        retryMethod = method.replace("count=3", "count=1");
+                    } else {
+                        retryMethod = null;
+                    }
                     display.callSerially(new Runnable() {
                         public void run() {
-                            newsNextFrom = "";
-                            showText("Ошибка загрузки новостей:\n" + error);
+                            if (retryMethod != null) {
+                                requestNews(retryMethod);
+                            } else {
+                                newsNextFrom = "";
+                                showText("Ошибка загрузки новостей:\\n" + error);
+                            }
                         }
                     });
                 } finally {
