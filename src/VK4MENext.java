@@ -47,6 +47,7 @@ public class VK4MENext extends MIDlet
     private static final String[] ITEMS = {
         "Новости",
         "Сообщения",
+        "Непрочитанные",
         "Открыть диалог",
         "Написать сообщение",
         "Друзья",
