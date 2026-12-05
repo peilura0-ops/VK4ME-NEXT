@@ -961,6 +961,91 @@ public class VK4MENext extends MIDlet
         worker.start();
     }
 
+
+    private void showProfileWall(final String json) {
+        showText("Формирую стену профиля...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    Hashtable root = VKJson.asObject(VKJson.parse(json));
+                    Hashtable error = VKJson.getObject(root, "error");
+                    if (error.size() > 0) {
+                        final String message = VKFormatter.format("wall.get", json);
+                        display.callSerially(new Runnable() {
+                            public void run() { showText(message); }
+                        });
+                        return;
+                    }
+                    Hashtable response = VKJson.getObject(root, "response");
+                    Vector posts = VKJson.getArray(response, "items");
+                    final Vector postTexts = new Vector();
+                    final Vector postPhotos = new Vector();
+                    int limit = posts.size();
+                    if (limit > 15) limit = 15;
+                    for (int i = 0; i < limit; i++) {
+                        Hashtable post = VKJson.asObject(posts.elementAt(i));
+                        StringBuffer text = new StringBuffer();
+                        text.append("ЗАПИСЬ ").append(i + 1).append("\n");
+                        String date = VKJson.getString(post, "date");
+                        if (date.length() > 0) text.append(date).append("\n");
+                        String body = VKJson.getString(post, "text");
+                        text.append(body.length() == 0 ? "[Публикация с вложениями]" : body);
+                        Hashtable likes = VKJson.getObject(post, "likes");
+                        Hashtable comments = VKJson.getObject(post, "comments");
+                        Hashtable reposts = VKJson.getObject(post, "reposts");
+                        text.append("\n\n♥ ").append(VKJson.getString(likes, "count"));
+                        text.append("   Комментарии: ").append(VKJson.getString(comments, "count"));
+                        text.append("   Репосты: ").append(VKJson.getString(reposts, "count"));
+                        text.append("\n--------------------------------");
+                        postTexts.addElement(text.toString());
+                        Vector urls = new Vector();
+                        collectFeedPhotoUrls(post, urls, 0);
+                        postPhotos.addElement(urls);
+                    }
+                    final Vector loaded = new Vector();
+                    for (int i = 0; i < postPhotos.size(); i++) {
+                        Vector urls = (Vector)postPhotos.elementAt(i);
+                        Vector images = new Vector();
+                        for (int j = 0; j < urls.size(); j++) {
+                            Image image = downloadFeedImage((String)urls.elementAt(j));
+                            if (image != null) images.addElement(image);
+                        }
+                        loaded.addElement(images);
+                    }
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            Form wall = new Form("Стена VK");
+                            wall.append(new StringItem(null, "Публикации пользователя id" + currentProfileId + "\n"));
+                            for (int i = 0; i < postTexts.size(); i++) {
+                                wall.append(new StringItem(null, (String)postTexts.elementAt(i)));
+                                Vector images = (Vector)loaded.elementAt(i);
+                                for (int j = 0; j < images.size(); j++) {
+                                    wall.append(new ImageItem(null, (Image)images.elementAt(j),
+                                        ImageItem.LAYOUT_CENTER, "Фото недоступно"));
+                                }
+                                wall.append(new StringItem(null, " "));
+                            }
+                            if (postTexts.size() == 0) wall.append("На стене нет доступных записей.");
+                            wall.addCommand(new Command("Назад", Command.BACK, 1));
+                            wall.setCommandListener(new CommandListener() {
+                                public void commandAction(Command c, Displayable d) {
+                                    display.setCurrent(profileForm);
+                                }
+                            });
+                            display.setCurrent(wall);
+                        }
+                    });
+                } catch (Exception e) {
+                    final String message = "Ошибка загрузки стены: " + e.toString();
+                    display.callSerially(new Runnable() {
+                        public void run() { showText(message); }
+                    });
+                }
+            }
+        });
+        worker.start();
+    }
+
     private void showFriendResults(String json) {
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -1818,6 +1903,8 @@ public class VK4MENext extends MIDlet
                                 showText(formatMessageHistory(result));
                             } else if (method.indexOf("groups.get") == 0 || method.indexOf("groups.search") == 0) {
                                 showGroupResults(result, method);
+                            } else if (method.indexOf("wall.get?owner_id=") == 0 && method.indexOf("owner_id=-") < 0) {
+                                showProfileWall(result);
                             } else if (method.indexOf("wall.get?owner_id=-") == 0) {
                                 showText(formatGroupWall(result));
                             } else {
