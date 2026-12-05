@@ -1903,6 +1903,8 @@ public class VK4MENext extends MIDlet
 
                         Vector urls = new Vector();
                         collectFeedPhotoUrls(post, urls, 0);
+                        while (urls.size() > photoBudget) urls.removeElementAt(urls.size() - 1);
+                        photoBudget -= urls.size();
                         photoLists.addElement(urls);
                     }
 
@@ -2001,24 +2003,24 @@ public class VK4MENext extends MIDlet
     }
 
     private String feedPhotoUrl(Vector sizes) {
-        String small = "";
-        String medium = "";
-        String large = "";
-        String any = "";
+        String tiny = "";
+        String compactP = "";
+        String compactQ = "";
+        String fallback = "";
         for (int i = 0; i < sizes.size(); i++) {
             Hashtable size = VKJson.asObject(sizes.elementAt(i));
             String type = VKJson.getString(size, "type");
             String url = VKJson.getString(size, "url");
             if (url.length() == 0) continue;
-            if (any.length() == 0) any = url;
-            if ("m".equals(type) || "s".equals(type)) small = url;
-            if ("p".equals(type) || "q".equals(type) || "r".equals(type)) medium = url;
-            if ("x".equals(type) || "y".equals(type) || "z".equals(type) || "w".equals(type)) large = url;
+            if (fallback.length() == 0) fallback = url;
+            if ("s".equals(type) || "m".equals(type)) tiny = url;
+            if ("p".equals(type)) compactP = url;
+            if ("q".equals(type)) compactQ = url;
         }
-        if (medium.length() > 0) return medium;
-        if (small.length() > 0) return small;
-        if (large.length() > 0) return large;
-        return any;
+        if (compactQ.length() > 0) return compactQ;
+        if (compactP.length() > 0) return compactP;
+        if (tiny.length() > 0) return tiny;
+        return fallback;
     }
 
     private String feedAvatarUrl(Hashtable post, Vector profiles, Vector groups) {
