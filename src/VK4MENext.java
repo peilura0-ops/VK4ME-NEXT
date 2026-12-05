@@ -1291,10 +1291,6 @@ public class VK4MENext extends MIDlet
         } catch (Exception e) { showText("Ошибка списка сообществ: " + e.toString()); }
     }
 
-    private boolean hasCommand(Displayable screen, Command command) {
-        return screen != null && command != null;
-    }
-
     private void showGroupWall(final String json) {
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -1382,9 +1378,11 @@ public class VK4MENext extends MIDlet
                                     feed.append(new StringItem(null, " "));
                                 }
                                 if (bodies.size() == 0) feed.append("В сообществе пока нет публикаций.");
-                                if (posts.size() >= 10 && !hasCommand(feed, groupNextCommand)) feed.addCommand(groupNextCommand);
-                                feed.addCommand(new Command("Назад", Command.BACK, 1));
-                                if (!hasCommand(feed, refreshCommand)) feed.addCommand(refreshCommand);
+                                if (!groupAppendMode) {
+                                    if (bodies.size() >= 10) feed.addCommand(groupNextCommand);
+                                    feed.addCommand(new Command("Назад", Command.BACK, 1));
+                                    feed.addCommand(refreshCommand);
+                                }
                                 feed.setCommandListener(VK4MENext.this);
                                 groupAppendMode = false;
                                 groupRequestInProgress = false;
@@ -2594,9 +2592,11 @@ public class VK4MENext extends MIDlet
                             }
                             if (bodies.size() == 0) newsForm.append("Лента пуста или VK не вернул публикации.");
                             newsAppendMode = false;
-                            newsForm.addCommand(new Command("Назад", Command.BACK, 1));
-                            newsForm.addCommand(refreshCommand);
-                            if (newsNextFrom.length() > 0) newsForm.addCommand(newsNextCommand);
+                            if (!newsAppendMode) {
+                                newsForm.addCommand(new Command("Назад", Command.BACK, 1));
+                                newsForm.addCommand(refreshCommand);
+                            }
+                            if (!newsAppendMode && newsNextFrom.length() > 0) newsForm.addCommand(newsNextCommand);
                             newsForm.setCommandListener(VK4MENext.this);
                             display.setCurrent(newsForm);
                             newsRequestInProgress = false;
