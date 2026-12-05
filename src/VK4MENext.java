@@ -212,27 +212,39 @@ public class VK4MENext extends MIDlet
     private class VKMenuCanvas extends Canvas {
         private int selected = 0;
         private int top = 0;
+        private String[] marks = { "N", "M", "!", "D", ">", "F", "?", "P", "O", "G", "!", "S", "♪", "V", "*", "X" };
         protected void paint(Graphics g) {
             int w = getWidth(); int h = getHeight();
             g.setColor(238, 243, 249); g.fillRect(0, 0, w, h);
-            g.setColor(0, 119, 255); g.fillRect(0, 0, w, 46);
-            g.setColor(255,255,255); g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE));
-            g.drawString("VK", 12, 8, Graphics.TOP | Graphics.LEFT);
+            g.setColor(0, 119, 255); g.fillRect(0, 0, w, 48);
+            g.setColor(255,255,255);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE));
+            g.drawString("ВКонтакте", 10, 5, Graphics.TOP | Graphics.LEFT);
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-            g.drawString("VK4ME NEXT", 54, 15, Graphics.TOP | Graphics.LEFT);
-            int rowH = 25; int visible = (h - 68) / rowH;
+            g.drawString("VK4ME  •  Nokia 240×320", 11, 29, Graphics.TOP | Graphics.LEFT);
+            g.setColor(95,112,130);
+            g.drawString("ГЛАВНОЕ МЕНЮ", 12, 51, Graphics.TOP | Graphics.LEFT);
+            int rowH = 25; int visible = (h - 98) / rowH;
+            if (visible < 1) visible = 1;
             if (selected < top) top = selected;
             if (selected >= top + visible) top = selected - visible + 1;
             for (int i = top; i < ITEMS.length && i < top + visible; i++) {
-                int y = 52 + (i - top) * rowH;
-                if (i == selected) { g.setColor(0,119,255); g.fillRoundRect(7,y,w-14,22,7,7); g.setColor(255,255,255); }
-                else { g.setColor(255,255,255); g.fillRoundRect(7,y,w-14,22,7,7); g.setColor(42,55,70); }
+                int y = 68 + (i - top) * rowH;
+                g.setColor(255,255,255); g.fillRoundRect(7,y,w-14,23,5,5);
+                if (i == selected) {
+                    g.setColor(0,119,255); g.fillRoundRect(7,y,4,23,3,3);
+                    g.setColor(0,119,255);
+                } else g.setColor(88,105,124);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_SMALL));
+                g.drawString(marks[i], 17, y+5, Graphics.TOP | Graphics.LEFT);
+                g.setColor(35,48,62);
                 g.setFont(Font.getFont(Font.FACE_SYSTEM, i == selected ? Font.STYLE_BOLD : Font.STYLE_PLAIN, Font.SIZE_SMALL));
-                g.drawString(ITEMS[i], 15, y+5, Graphics.TOP | Graphics.LEFT);
+                g.drawString(ITEMS[i], 36, y+5, Graphics.TOP | Graphics.LEFT);
+                g.setColor(226,232,239); g.drawLine(35,y+22,w-10,y+22);
             }
-            g.setColor(220,230,240); g.fillRect(0,h-14,w,14);
-            g.setColor(70,85,100); g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
-            g.drawString("↑↓ Выбор     5 Открыть", 5,h-13,Graphics.TOP|Graphics.LEFT);
+            g.setColor(0,119,255); g.fillRect(0,h-22,w,22);
+            g.setColor(255,255,255); g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+            g.drawString("2/8 Выбор     5 Открыть     * Выход", 5,h-19,Graphics.TOP|Graphics.LEFT);
         }
         protected void keyPressed(int keyCode) {
             int action = getGameAction(keyCode);
@@ -920,6 +932,71 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private class VKHeaderItem extends CustomItem {
+        private String heading;
+        private String subheading;
+        VKHeaderItem(String title, String subtitle) {
+            super("ВКонтакте");
+            heading = title == null ? "ВКонтакте" : title;
+            subheading = subtitle == null ? "" : subtitle;
+        }
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 42; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) { return 42; }
+        protected void paint(Graphics g, int width, int height) {
+            g.setColor(0,119,255); g.fillRoundRect(0,0,width,height,7,7);
+            g.setColor(255,255,255);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_MEDIUM));
+            String title = heading;
+            while (g.getFont().stringWidth(title) > width - 18 && title.length() > 3) title = title.substring(0,title.length()-1);
+            g.drawString(title,9,5,Graphics.TOP|Graphics.LEFT);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+            g.drawString(subheading,9,24,Graphics.TOP|Graphics.LEFT);
+        }
+    }
+
+    private class VKCardItem extends CustomItem {
+        private Vector lines = new Vector();
+        VKCardItem(String value) {
+            super("Публикация");
+            String text = value == null ? "" : value;
+            int max = 29;
+            int start = 0;
+            while (start < text.length()) {
+                int end = text.indexOf('\\n', start);
+                if (end < 0) end = text.length();
+                String paragraph = text.substring(start,end);
+                if (paragraph.length() == 0) lines.addElement(" ");
+                while (paragraph.length() > max) {
+                    int cut = paragraph.lastIndexOf(' ', max);
+                    if (cut < 1) cut = max;
+                    lines.addElement(paragraph.substring(0,cut));
+                    paragraph = paragraph.substring(cut).trim();
+                }
+                if (paragraph.length() > 0) lines.addElement(paragraph);
+                start = end + 1;
+            }
+            if (lines.size() == 0) lines.addElement(" ");
+        }
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 30; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) { return 18 + lines.size() * 13; }
+        protected void paint(Graphics g, int width, int height) {
+            g.setColor(255,255,255); g.fillRoundRect(0,0,width,height,6,6);
+            g.setColor(0,119,255); g.fillRect(0,0,3,height);
+            g.setColor(44,57,72);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,Font.SIZE_SMALL));
+            for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),9,7+i*13,Graphics.TOP|Graphics.LEFT);
+            g.setColor(225,231,238); g.drawRoundRect(0,0,width-1,height-1,6,6);
+        }
+    }
+
+    private void appendVKHeader(Form form, String section) {
+        form.append(new VKHeaderItem("ВКонтакте", section));
+    }
+
     private void appendProfileSection(String title) {
         StringItem heading = new StringItem(null, title);
         heading.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_MEDIUM));
@@ -986,6 +1063,7 @@ public class VK4MENext extends MIDlet
                     display.callSerially(new Runnable() {
                         public void run() {
                             profileForm = new Form(name.length() == 0 ? "Профиль VK" : name);
+                            appendVKHeader(profileForm, "Профиль пользователя");
                             String presenceText = "1".equals(online) ? "● В сети" : "○ Не в сети";
                             if ("1".equals(verified)) presenceText += "  ✓";
                             profileForm.append(new ProfileBannerItem(name, id, presenceText));
@@ -1123,6 +1201,7 @@ public class VK4MENext extends MIDlet
                         public void run() {
                             boolean inlineOwnWall = profileForm != null;
                             Form wall = inlineOwnWall ? profileForm : new Form("Профиль и стена VK");
+                            if (!inlineOwnWall) appendVKHeader(wall, "Профиль и публикации");
                             if (!inlineOwnWall) profileWallForm = wall;
                             wallPostItems.removeAllElements();
                             wallPostIds.removeAllElements();
@@ -1186,6 +1265,7 @@ public class VK4MENext extends MIDlet
             Vector profiles = VKJson.getArray(response, "profiles");
             Vector groups = VKJson.getArray(response, "groups");
             Form form = new Form("Комментарии");
+            appendVKHeader(form, "Обсуждение публикации");
             form.append("Запись #" + currentCommentsPostId + "\n");
             for (int i = 0; i < comments.size(); i++) {
                 Hashtable comment = VKJson.asObject(comments.elementAt(i));
@@ -1236,6 +1316,7 @@ public class VK4MENext extends MIDlet
 
     private void showCommentForm() {
         commentForm = new Form("Новый комментарий");
+        appendVKHeader(commentForm, "Новый комментарий");
         commentForm.append("Текст комментария к записи #" + currentCommentsPostId + ":");
         commentField = new TextField("Комментарий:", "", 3500, TextField.ANY);
         commentForm.append(commentField);
@@ -1334,6 +1415,7 @@ public class VK4MENext extends MIDlet
     }
     private void showGroupSearchForm() {
         groupSearchForm = new Form("Поиск сообществ");
+        appendVKHeader(groupSearchForm, "Поиск сообществ");
         groupSearchForm.append("Название или часть названия:");
         groupSearchField = new TextField("Поиск:", "", 80, TextField.ANY);
         groupSearchForm.append(groupSearchField);
@@ -1516,6 +1598,7 @@ public class VK4MENext extends MIDlet
 
     private void showPeerForm(boolean sending) {
         peerForm = new Form(sending ? "Новое сообщение" : "Открыть диалог");
+        appendVKHeader(peerForm, "Сообщения");
         peerForm.append(sending ? "ID пользователя:" : "peer_id собеседника:");
         peerField = new TextField("ID:", "", 32, TextField.NUMERIC);
         peerForm.append(peerField);
@@ -1527,6 +1610,7 @@ public class VK4MENext extends MIDlet
 
     private void showSendForm(String peer) {
         sendForm = new Form("Новое сообщение");
+        appendVKHeader(sendForm, "Новое сообщение");
         sendForm.append("Получатель ID: " + peer);
         peerField = new TextField("ID:", peer, 32, TextField.NUMERIC);
         sendForm.append(peerField);
@@ -1540,6 +1624,7 @@ public class VK4MENext extends MIDlet
 
     private void showVoiceForm() {
         voiceForm = new Form("Голосовое сообщение");
+        appendVKHeader(voiceForm, "Голосовые сообщения");
         voiceForm.append("Запись через микрофон (если поддерживается телефоном).");
         voiceForm.append("Для VK требуется OGG Opus. Если телефон создаст другой формат, отправка будет остановлена.");
         voicePeerField = new TextField("ID получателя:", "", 24, TextField.NUMERIC);
@@ -1930,11 +2015,12 @@ public class VK4MENext extends MIDlet
                     display.callSerially(new Runnable() {
                         public void run() {
                             newsForm = new Form("Новости VK");
+                            appendVKHeader(newsForm, "Новости");
                             feedPhotoImages.removeAllElements();
                             for (int i = 0; i < bodies.size(); i++) {
                                 Image avatar = (Image)finalAvatars.elementAt(i);
                                 if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
-                                newsForm.append(new StringItem(null, (String)bodies.elementAt(i)));
+                                newsForm.append(new VKCardItem((String)bodies.elementAt(i)));
                                 Vector images = (Vector)finalImages.elementAt(i);
                                 for (int j = 0; j < images.size(); j++) {
                                     Image image = (Image)images.elementAt(j);
