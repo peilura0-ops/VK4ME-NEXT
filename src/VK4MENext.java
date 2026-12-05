@@ -150,26 +150,27 @@ public class VK4MENext extends MIDlet
 
         if (s == menu && c == openCommand) {
             int index = menu.getSelectedIndex();
-
             if (index == 0) {
                 request("newsfeed.get?filters=post&count=10");
             } else if (index == 1) {
                 request("messages.getConversations?count=15");
             } else if (index == 2) {
-                showPeerForm(false);
+                request("messages.getConversations?filter=unread&count=30");
             } else if (index == 3) {
-                showPeerForm(true);
+                showPeerForm(false);
             } else if (index == 4) {
-                request("friends.get?count=50&fields=first_name,last_name");
+                showPeerForm(true);
             } else if (index == 5) {
-                showSearchForm();
+                request("friends.get?count=50&fields=first_name,last_name");
             } else if (index == 6) {
-                request("users.get?fields=photo_100,city,status,bdate");
+                showSearchForm();
             } else if (index == 7) {
-                requestPhotos();
+                request("users.get?fields=photo_100,city,status,bdate");
             } else if (index == 8) {
-                showText("МУЗЫКА\n\nРаздел аудио пока ожидает отдельной реализации.");
+                requestPhotos();
             } else if (index == 9) {
+                showText("МУЗЫКА\\n\\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
+            } else if (index == 10) {
                 showSettings();
             } else {
                 destroyApp(true);
