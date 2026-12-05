@@ -1553,7 +1553,6 @@ public class VK4MENext extends MIDlet
                                 Form feed;
                                 if (groupAppendMode && groupFeedForm != null) {
                                     feed = groupFeedForm;
-                                    feed.append(new StringItem(null, "↓ Загружена следующая порция публикаций"));
                                 } else {
                                     feed = new Form("Сообщество VK");
                                     appendVKHeader(feed, "Публикации сообщества");
