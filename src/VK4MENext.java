@@ -148,6 +148,29 @@ public class VK4MENext extends MIDlet
             return;
         }
 
+        if (s == peerForm && c == submitCommand) {
+            String peer = peerField.getString().trim();
+            if (peer.length() == 0) { showText("Введи ID собеседника."); return; }
+            if (peerForm.getTitle().indexOf("диалог") >= 0) {
+                request("messages.getHistory?peer_id=" + encode(peer) + "&count=30");
+            } else {
+                showSendForm(peer);
+            }
+            return;
+        }
+        if (s == sendForm && c == submitCommand) {
+            String peer = peerField.getString().trim();
+            String body = messageField.getString().trim();
+            if (body.length() == 0) { showText("Сообщение пустое."); return; }
+            if (body.length() > 3500) { showText("Слишком длинное сообщение."); return; }
+            int randomId = (int)(System.currentTimeMillis() % 2147483647L);
+            request("messages.send?peer_id=" + encode(peer) + "&random_id=" + randomId + "&message=" + encode(body));
+            return;
+        }
+        if (s == viewer && c == refreshCommand && currentMethod != null) {
+            request(currentMethod);
+            return;
+        }
         if (c == backCommand) {
             showMenu();
         }
