@@ -3,6 +3,8 @@ import javax.microedition.lcdui.*;
 import javax.microedition.io.*;
 import javax.microedition.rms.*;
 import java.io.*;
+import java.util.Hashtable;
+import java.util.Vector;
 
 public class VK4MENext extends MIDlet
         implements CommandListener {
@@ -15,6 +17,12 @@ public class VK4MENext extends MIDlet
     private TextField tokenField;
     private TextField peerField;
     private TextField messageField;
+    private TextField searchField;
+    private Form searchForm;
+    private List photoList;
+    private Vector photoUrls = new Vector();
+    private Vector photoLabels = new Vector();
+    private Command photoOpenCommand;
     private Form peerForm;
     private Form sendForm;
     private Command submitCommand;
@@ -39,6 +47,7 @@ public class VK4MENext extends MIDlet
         "Открыть диалог",
         "Написать сообщение",
         "Друзья",
+        "Поиск пользователей",
         "Мой профиль",
         "Фотографии",
         "Музыка",
@@ -58,6 +67,7 @@ public class VK4MENext extends MIDlet
             "Открыть", Command.OK, 1);
         submitCommand = new Command("Продолжить", Command.OK, 1);
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
+        photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
 
         if (token.length() == 0) {
             showLogin();
@@ -147,12 +157,14 @@ public class VK4MENext extends MIDlet
             } else if (index == 4) {
                 request("friends.get?count=50&fields=first_name,last_name");
             } else if (index == 5) {
-                request("users.get?fields=photo_100,city");
+                showSearchForm();
             } else if (index == 6) {
-                request("photos.get?album_id=profile&count=20");
+                request("users.get?fields=photo_100,city,status,bdate");
             } else if (index == 7) {
-                showText("МУЗЫКА\n\nРаздел аудио пока ожидает отдельной реализации.");
+                requestPhotos();
             } else if (index == 8) {
+                showText("МУЗЫКА\n\nРаздел аудио пока ожидает отдельной реализации.");
+            } else if (index == 9) {
                 showSettings();
             } else {
                 destroyApp(true);
@@ -180,6 +192,19 @@ public class VK4MENext extends MIDlet
             request("messages.send?peer_id=" + encode(peer) + "&random_id=" + randomId + "&message=" + encode(body));
             return;
         }
+        if (s == searchForm && c == submitCommand) {
+            String q = searchField.getString().trim();
+            if (q.length() == 0) { showText("Введи имя или фамилию."); return; }
+            request("users.search?q=" + encode(q) + "&count=30&fields=city,photo_100");
+            return;
+        }
+        if (s == photoList && c == photoOpenCommand) {
+            int selected = photoList.getSelectedIndex();
+            if (selected >= 0 && selected < photoUrls.size()) {
+                openPhoto((String)photoUrls.elementAt(selected));
+            }
+            return;
+        }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
             request(currentMethod);
             return;
@@ -187,6 +212,133 @@ public class VK4MENext extends MIDlet
         if (c == backCommand) {
             showMenu();
         }
+    }
+
+    private void showSearchForm() {
+        searchForm = new Form("Поиск VK");
+        searchForm.append("Имя или фамилия пользователя:");
+        searchField = new TextField("Поиск:", "", 80, TextField.ANY);
+        searchForm.append(searchField);
+        searchForm.addCommand(submitCommand);
+        searchForm.addCommand(new Command("Назад", Command.BACK, 2));
+        searchForm.setCommandListener(this);
+        display.setCurrent(searchForm);
+    }
+
+    private void requestPhotos() {
+        currentMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
+        showText("Загружаю список фотографий...");
+        final String method = currentMethod;
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                HttpConnection con = null;
+                InputStream in = null;
+                try {
+                    String url = API + method + "&access_token=" + encode(token) + "&v=" + VERSION;
+                    con = (HttpConnection)Connector.open(url);
+                    con.setRequestMethod(HttpConnection.GET);
+                    int status = con.getResponseCode();
+                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+                    in = con.openInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[512];
+                    int n; int total = 0;
+                    while ((n = in.read(buffer)) != -1) { out.write(buffer, 0, n); total += n; if (total > 20000) break; }
+                    final String json = new String(out.toByteArray(), "UTF-8");
+                    display.callSerially(new Runnable() {
+                        public void run() { showPhotoList(json); }
+                    });
+                } catch (Exception e) {
+                    final String error = e.toString();
+                    display.callSerially(new Runnable() { public void run() { showText("Ошибка загрузки фото:\\n" + error); } });
+                } finally {
+                    try { if (in != null) in.close(); if (con != null) con.close(); } catch (Exception ignored) { }
+                }
+            }
+        });
+        worker.start();
+    }
+
+    private void showPhotoList(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) { showText(VKFormatter.format(currentMethod, json)); return; }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            photoUrls.removeAllElements();
+            photoLabels.removeAllElements();
+            photoList = new List("Фотографии VK", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable photo = VKJson.asObject(items.elementAt(i));
+                String caption = VKJson.getString(photo, "text");
+                if (caption.length() == 0) caption = "Фото " + (i + 1);
+                Vector sizes = VKJson.getArray(photo, "sizes");
+                String imageUrl = choosePhotoUrl(sizes);
+                if (imageUrl.length() > 0) {
+                    photoUrls.addElement(imageUrl);
+                    photoLabels.addElement(caption);
+                    photoList.append(caption, null);
+                }
+            }
+            if (photoUrls.size() == 0) { showText("Фотографии не найдены или VK не разрешил доступ.\n\n" + VKFormatter.format(currentMethod, json)); return; }
+            photoList.setSelectCommand(photoOpenCommand);
+            photoList.addCommand(new Command("Назад", Command.BACK, 2));
+            photoList.setCommandListener(this);
+            display.setCurrent(photoList);
+        } catch (Exception e) { showText("Ошибка списка фотографий: " + e.toString()); }
+    }
+
+    private String choosePhotoUrl(Vector sizes) {
+        String small = "";
+        String medium = "";
+        for (int i = 0; i < sizes.size(); i++) {
+            Hashtable size = VKJson.asObject(sizes.elementAt(i));
+            String type = VKJson.getString(size, "type");
+            String url = VKJson.getString(size, "url");
+            if (url.length() == 0) continue;
+            if ("m".equals(type) || "s".equals(type)) small = url;
+            if ("x".equals(type) || "y".equals(type)) medium = url;
+        }
+        if (small.length() > 0) return small;
+        return medium;
+    }
+
+    private void openPhoto(final String url) {
+        showText("Загружаю фотографию...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                HttpConnection con = null;
+                InputStream in = null;
+                try {
+                    con = (HttpConnection)Connector.open(url);
+                    con.setRequestMethod(HttpConnection.GET);
+                    int status = con.getResponseCode();
+                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+                    in = con.openInputStream();
+                    Image image = Image.createImage(in);
+                    final Image loaded = image;
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            Form view = new Form("Фото VK");
+                            ImageItem item = new ImageItem(null, loaded, ImageItem.LAYOUT_CENTER, "Изображение недоступно");
+                            view.append(item);
+                            view.addCommand(new Command("Назад", Command.BACK, 1));
+                            view.setCommandListener(new CommandListener() {
+                                public void commandAction(Command c, Displayable d) { display.setCurrent(photoList); }
+                            });
+                            display.setCurrent(view);
+                        }
+                    });
+                } catch (Exception e) {
+                    final String error = e.toString();
+                    display.callSerially(new Runnable() { public void run() { showText("Не удалось открыть фото:\\n" + error); } });
+                } finally {
+                    try { if (in != null) in.close(); if (con != null) con.close(); } catch (Exception ignored) { }
+                }
+            }
+        });
+        worker.start();
     }
 
     private void showPeerForm(boolean sending) {
