@@ -946,7 +946,7 @@ public class VK4MENext extends MIDlet
                     Vector posts = VKJson.getArray(response, "items");
                     Vector profiles = VKJson.getArray(response, "profiles");
                     Vector groups = VKJson.getArray(response, "groups");
-                    int photoBudget = 6;
+                    int photoBudget = 4;
                     int postLimit = posts.size();
                     if (postLimit > 10) postLimit = 10;
 
@@ -1064,8 +1064,8 @@ public class VK4MENext extends MIDlet
             if ("s".equals(type) || "m".equals(type) || "q".equals(type)) small = url;
             if ("x".equals(type)) medium = url;
         }
-        if (small.length() > 0) return small;
         if (medium.length() > 0) return medium;
+        if (small.length() > 0) return small;
         return any;
     }
 
@@ -1079,7 +1079,7 @@ public class VK4MENext extends MIDlet
             int status = con.getResponseCode();
             if (status < 200 || status >= 300) return null;
             int length = (int)con.getLength();
-            if (length > 180000) return null;
+            if (length > 100000) return null;
             in = con.openInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[1024];
@@ -1087,7 +1087,7 @@ public class VK4MENext extends MIDlet
             int total = 0;
             while ((count = in.read(buffer)) != -1) {
                 total += count;
-                if (total > 180000) return null;
+                if (total > 100000) return null;
                 out.write(buffer, 0, count);
             }
             byte[] data = out.toByteArray();
@@ -1129,9 +1129,11 @@ public class VK4MENext extends MIDlet
                     int count;
                     int total = 0;
                     while ((count = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, count);
                         total += count;
-                        if (total >= 24000) break;
+                        if (total > 60000) {
+                            throw new IOException("Ответ ленты слишком большой. Уменьши число записей или обнови страницу.");
+                        }
+                        out.write(buffer, 0, count);
                     }
                     final String result = new String(out.toByteArray(), "UTF-8");
                     display.callSerially(new Runnable() {
