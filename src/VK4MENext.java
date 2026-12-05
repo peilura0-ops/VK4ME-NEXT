@@ -139,6 +139,13 @@ public class VK4MENext extends MIDlet
     private Command musicPauseCommand;
     private Command musicStopCommand;
     private boolean musicPaused = false;
+    private List musicList;
+    private Vector musicTrackLabels = new Vector();
+    private Vector musicTrackUrls = new Vector();
+    private Vector musicTrackRefs = new Vector();
+    private Command musicLibraryPlayCommand;
+    private Command musicRefreshCommand;
+    private Command musicLinkCommand;
 
     private String currentMethod = null;
     private String token = "";
@@ -189,6 +196,9 @@ public class VK4MENext extends MIDlet
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
         videoAttachmentOpenCommand = new Command("Смотреть видео", Command.OK, 1);
         feedAudioOpenCommand = new Command("Воспроизвести трек", Command.OK, 1);
+        musicLibraryPlayCommand = new Command("Воспроизвести", Command.OK, 1);
+        musicRefreshCommand = new Command("Обновить список", Command.SCREEN, 2);
+        musicLinkCommand = new Command("Открыть плеер по ссылке", Command.SCREEN, 3);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
         newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
         groupNextCommand = new Command("Загрузить ещё ↓", Command.SCREEN, 3);
@@ -603,7 +613,7 @@ public class VK4MENext extends MIDlet
             } else if (index == 11) {
                 showGroupSearchForm();
             } else if (index == 12) {
-                showMusicForm();
+                requestMusicLibrary();
             } else if (index == 13) {
                 showVoiceForm();
             } else if (index == 14) {
@@ -617,6 +627,18 @@ public class VK4MENext extends MIDlet
             return;
         }
 
+        if (s == musicList) {
+            if (c == musicLibraryPlayCommand) {
+                playSelectedMusicTrack(); return;
+            }
+            if (c == musicRefreshCommand) {
+                requestMusicLibrary(); return;
+            }
+            if (c == musicLinkCommand) {
+                showMusicForm(); return;
+            }
+            if (c.getCommandType() == Command.BACK) { showMenu(); return; }
+        }
         if (s == musicForm) {
             if (c == musicPlayCommand) {
                 String url = musicUrlField.getString().trim();
@@ -1112,6 +1134,100 @@ public class VK4MENext extends MIDlet
         player.addPlayerListener(new VideoEventHandler());
     }
 
+
+
+    private void requestMusicLibrary() {
+        request("audio.get?count=30&offset=0");
+    }
+
+    private void showMusicResults(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) {
+                String message = VKJson.getString(error, "error_msg");
+                int code = 0;
+                try { code = Integer.parseInt(VKJson.getString(error, "error_code")); } catch (Exception ignored) { }
+                showText("VK не разрешил получить список музыки.\n" +
+                    (message.length() > 0 ? message : "Метод audio.get недоступен для этого токена.") +
+                    "\n\nДля списка музыки VK должен разрешить аудио-доступ этому токену. Приложение не обходит это ограничение.");
+                return;
+            }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector tracks = VKJson.getArray(response, "items");
+            if (tracks.size() == 0) tracks = VKJson.getArray(root, "response");
+            musicTrackLabels.removeAllElements();
+            musicTrackUrls.removeAllElements();
+            musicTrackRefs.removeAllElements();
+            musicList = new List("Моя музыка VK", Choice.IMPLICIT);
+            for (int i = 0; i < tracks.size() && i < 30; i++) {
+                Hashtable track = VKJson.asObject(tracks.elementAt(i));
+                String artist = VKJson.getString(track, "artist");
+                String title = VKJson.getString(track, "title");
+                String owner = VKJson.getString(track, "owner_id");
+                String id = VKJson.getString(track, "id");
+                String duration = VKJson.getString(track, "duration");
+                String label = (artist.length() > 0 ? artist : "Неизвестный исполнитель") +
+                    " — " + (title.length() > 0 ? title : "Аудиозапись");
+                String row = label;
+                if (duration.length() > 0) row += " [" + formatVideoDuration(duration) + "]";
+                String url = VKJson.getString(track, "url");
+                String ref = owner.length() > 0 && id.length() > 0 ? owner + "_" + id : "";
+                row += url.length() > 0 ? "  ▶" : "  (проверить доступ)";
+                musicTrackLabels.addElement(label);
+                musicTrackUrls.addElement(url);
+                musicTrackRefs.addElement(ref);
+                musicList.append(limitFeedText(row, 90), null);
+            }
+            if (musicTrackLabels.size() == 0) {
+                showText("Список музыки пуст или VK не вернул доступные аудиозаписи.");
+                return;
+            }
+            musicList.setSelectCommand(musicLibraryPlayCommand);
+            musicList.addCommand(musicRefreshCommand);
+            musicList.addCommand(musicLinkCommand);
+            musicList.addCommand(new Command("Назад", Command.BACK, 4));
+            musicList.setCommandListener(this);
+            display.setCurrent(musicList);
+        } catch (Exception e) {
+            showText("Не удалось разобрать список музыки: " + e.toString());
+        }
+    }
+
+    private void playSelectedMusicTrack() {
+        if (musicList == null) return;
+        final int index = musicList.getSelectedIndex();
+        if (index < 0 || index >= musicTrackLabels.size()) return;
+        final String label = (String)musicTrackLabels.elementAt(index);
+        String url = (String)musicTrackUrls.elementAt(index);
+        if (url.length() > 0) {
+            showMusicForm();
+            musicUrlField.setString(url);
+            musicStatus.setText(label);
+            playMusicStream(url);
+            return;
+        }
+        final String ref = (String)musicTrackRefs.elementAt(index);
+        showText("Проверяю доступность аудиопотока: " + label);
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                final String resolved = resolveFeedAudioUrl(ref);
+                display.callSerially(new Runnable() {
+                    public void run() {
+                        if (resolved.length() > 0) {
+                            showMusicForm();
+                            musicUrlField.setString(resolved);
+                            musicStatus.setText(label);
+                            playMusicStream(resolved);
+                        } else {
+                            showText("VK не предоставил прямой аудиопоток для этой записи.\n\nТрек оставлен в списке, но воспроизведение недоступно для текущего токена или этой записи.");
+                        }
+                    }
+                });
+            }
+        });
+        worker.start();
+    }
 
     private void showMusicForm() {
         musicForm = new Form("Музыка VK4ME");
@@ -3070,6 +3186,8 @@ public class VK4MENext extends MIDlet
                                 showText(formatMessageHistory(result));
                             } else if (method.indexOf("video.get") == 0) {
                                 showVideoResults(result);
+                            } else if (method.indexOf("audio.get") == 0) {
+                                showMusicResults(result);
                             } else if (method.indexOf("groups.get") == 0 || method.indexOf("groups.search") == 0) {
                                 showGroupResults(result, method);
                             } else if (method.indexOf("wall.getComments") == 0) {
