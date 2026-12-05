@@ -193,7 +193,7 @@ public class VK4MENext extends MIDlet
             if (body.length() == 0) { showText("Сообщение пустое."); return; }
             if (body.length() > 3500) { showText("Слишком длинное сообщение."); return; }
             int randomId = (int)(System.currentTimeMillis() % 2147483647L);
-            request("messages.send?peer_id=" + encode(peer) + "&random_id=" + randomId + "&message=" + encode(body));
+            sendMessage(peer, body, randomId);
             return;
         }
         if (s == searchForm && c == submitCommand) {
@@ -431,6 +431,46 @@ public class VK4MENext extends MIDlet
         try { RecordStore.deleteRecordStore(STORE); } catch (Exception ignored) { }
     }
 
+    private void sendMessage(final String peer, final String body, final int randomId) {
+        showText("Отправляю сообщение...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                HttpConnection con = null;
+                InputStream in = null;
+                try {
+                    String url = API + "messages.send?access_token=" + encode(token) + "&v=" + VERSION;
+                    con = (HttpConnection)Connector.open(url);
+                    con.setRequestMethod(HttpConnection.POST);
+                    con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                    con.setRequestProperty("User-Agent", "VK4ME-NEXT/0.3");
+                    String bodyData = "peer_id=" + encode(peer) + "&random_id=" + randomId + "&message=" + encode(body);
+                    byte[] data = bodyData.getBytes("UTF-8");
+                    con.setRequestProperty("Content-Length", String.valueOf(data.length));
+                    OutputStream out = con.openOutputStream();
+                    out.write(data);
+                    out.flush();
+                    out.close();
+                    int status = con.getResponseCode();
+                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+                    in = con.openInputStream();
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[256];
+                    int n; int total = 0;
+                    while ((n = in.read(buffer)) != -1) { bytes.write(buffer, 0, n); total += n; if (total > 8000) break; }
+                    final String response = new String(bytes.toByteArray(), "UTF-8");
+                    display.callSerially(new Runnable() {
+                        public void run() { showText(VKFormatter.format("messages.send", response)); }
+                    });
+                } catch (Exception e) {
+                    final String error = e.toString();
+                    display.callSerially(new Runnable() { public void run() { showText("Ошибка отправки:\\n" + error); } });
+                } finally {
+                    try { if (in != null) in.close(); if (con != null) con.close(); } catch (Exception ignored) { }
+                }
+            }
+        });
+        worker.start();
+    }
     private void request(final String method) {
         currentMethod = method;
         showText("Подключение к VK...\nЗагрузка...");
