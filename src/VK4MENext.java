@@ -149,6 +149,9 @@ public class VK4MENext extends MIDlet
 
     private String currentMethod = null;
     private String token = "";
+    private static final String PREF_STORE = "VK4ME_PREFS";
+    private int feedPostCount = 10;
+    private int feedPhotoLimit = 2;
 
     private Command openCommand;
     private Command backCommand;
@@ -185,6 +188,7 @@ public class VK4MENext extends MIDlet
         display = Display.getDisplay(this);
 
         token = loadToken();
+        loadPreferences();
 
         exitCommand = new Command(
             "Выход", Command.EXIT, 2);
@@ -585,7 +589,7 @@ public class VK4MENext extends MIDlet
             int index = menu.getSelectedIndex();
             if (index == 0) {
                 newsNextFrom = "";
-                requestNews("newsfeed.get?filters=post&count=10&extended=1");
+                requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1");
             } else if (index == 1) {
                 request("messages.getConversations?count=30&extended=1");
             } else if (index == 2) {
@@ -687,13 +691,13 @@ public class VK4MENext extends MIDlet
             return;
         }
         if (s == groupFeedForm && c == groupNextCommand && !groupRequestInProgress) {
-            groupWallOffset += 10; groupAppendMode = true; groupRequestInProgress = true;
-            request("wall.get?owner_id=-" + encode(currentGroupId) + "&count=10&offset=" + groupWallOffset + "&filter=all");
+            groupWallOffset += feedPostCount; groupAppendMode = true; groupRequestInProgress = true;
+            request("wall.get?owner_id=-" + encode(currentGroupId) + "&count=" + feedPostCount + "&offset=" + groupWallOffset + "&filter=all");
             return;
         }
         if (s == groupFeedForm && c == refreshCommand && !groupRequestInProgress) {
             groupWallOffset = 0; groupAppendMode = false; groupFeedForm = null;
-            request("wall.get?owner_id=-" + encode(currentGroupId) + "&count=10&offset=0&filter=all");
+            request("wall.get?owner_id=-" + encode(currentGroupId) + "&count=" + feedPostCount + "&offset=0&filter=all");
             return;
         }
         if (s == groupList && c == openGroupCommand) {
@@ -702,7 +706,7 @@ public class VK4MENext extends MIDlet
                 String groupId = (String)groupIds.elementAt(selected);
                 currentGroupId = groupId;
                 groupWallOffset = 0; groupAppendMode = false; groupFeedForm = null;
-                request("wall.get?owner_id=-" + encode(groupId) + "&count=10&offset=0&filter=all");
+                request("wall.get?owner_id=-" + encode(groupId) + "&count=" + feedPostCount + "&offset=0&filter=all");
             }
             return;
         }
@@ -881,7 +885,7 @@ public class VK4MENext extends MIDlet
         }
         if (s == newsForm && c == newsNextCommand && newsNextFrom.length() > 0) {
             newsAppendMode = true;
-            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
@@ -1614,7 +1618,7 @@ public class VK4MENext extends MIDlet
                 appendFeedAudio(target, (Vector)audioLabels.elementAt(index),
                     (Vector)audioUrls.elementAt(index));
                 Vector photoUrlsForPost = (Vector)photos.elementAt(index);
-                for (int j = 0; j < photoUrlsForPost.size(); j++) {
+                for (int j = 0; j < photoUrlsForPost.size() && j < feedPhotoLimit; j++) {
                     target.append(new LazyFeedPhotoItem((String)photoUrlsForPost.elementAt(j)));
                 }
                 Vector vt = (Vector)videoThumbs.elementAt(index);
@@ -1647,7 +1651,7 @@ public class VK4MENext extends MIDlet
                 if (newsNextFrom.length() > 0) target.addCommand(newsNextCommand);
                 newsRequestInProgress = false;
             } else {
-                if (bodies.size() >= 10) target.addCommand(groupNextCommand);
+                if (bodies.size() >= feedPostCount) target.addCommand(groupNextCommand);
                 if (!appendMode) {
                     target.addCommand(new Command("Назад", Command.BACK, 1));
                     target.addCommand(refreshCommand);
@@ -2751,15 +2755,41 @@ public class VK4MENext extends MIDlet
     }
 
     private void showSettings() {
-        Form settings = new Form("Настройки");
-        settings.append("Токен хранится локально в памяти приложения.");
-        final Command change = new Command("Сменить токен", Command.OK, 1);
-        Command back = new Command("Назад", Command.BACK, 2);
+        final Form settings = new Form("Настройки VK4ME");
+        settings.append("Настрой параметры загрузки. Изменения сохраняются в телефоне.");
+        final ChoiceGroup postCount = new ChoiceGroup("Публикаций за загрузку", Choice.POPUP);
+        postCount.append("5 публикаций", null);
+        postCount.append("10 публикаций", null);
+        postCount.append("20 публикаций", null);
+        postCount.setSelectedIndex(feedPostCount == 5 ? 0 : (feedPostCount == 20 ? 2 : 1), true);
+        final ChoiceGroup photoCount = new ChoiceGroup("Фотографий на публикацию", Choice.POPUP);
+        photoCount.append("Не показывать фото", null);
+        photoCount.append("До 1 фото", null);
+        photoCount.append("До 2 фото", null);
+        photoCount.setSelectedIndex(feedPhotoLimit == 0 ? 0 : (feedPhotoLimit == 1 ? 1 : 2), true);
+        settings.append(postCount);
+        settings.append(photoCount);
+        settings.append("Меньше публикаций и фотографий ускоряют загрузку и экономят трафик.");
+        final Command save = new Command("Сохранить", Command.OK, 1);
+        final Command change = new Command("Сменить токен", Command.SCREEN, 2);
+        final Command back = new Command("Назад", Command.BACK, 3);
+        settings.addCommand(save);
         settings.addCommand(change);
         settings.addCommand(back);
         settings.setCommandListener(new CommandListener() {
             public void commandAction(Command c, Displayable d) {
-                if (c == change) {
+                if (c == save) {
+                    int p = postCount.getSelectedIndex();
+                    feedPostCount = p == 0 ? 5 : (p == 2 ? 20 : 10);
+                    int f = photoCount.getSelectedIndex();
+                    feedPhotoLimit = f == 0 ? 0 : (f == 1 ? 1 : 2);
+                    if (savePreferences()) {
+                        showText("Настройки сохранены.\\nПубликаций: " + feedPostCount +
+                            "\\nФото на публикацию: " + feedPhotoLimit);
+                    } else {
+                        showText("Не удалось сохранить настройки.");
+                    }
+                } else if (c == change) {
                     token = "";
                     deleteToken();
                     showLogin();
@@ -2769,6 +2799,41 @@ public class VK4MENext extends MIDlet
             }
         });
         display.setCurrent(settings);
+    }
+
+    private void loadPreferences() {
+        RecordStore store = null;
+        try {
+            store = RecordStore.openRecordStore(PREF_STORE, true);
+            if (store.getNumRecords() > 0) {
+                String value = new String(store.getRecord(1), "UTF-8");
+                int comma = value.indexOf(',');
+                if (comma > 0) {
+                    int posts = Integer.parseInt(value.substring(0, comma));
+                    int photos = Integer.parseInt(value.substring(comma + 1));
+                    if (posts == 5 || posts == 10 || posts == 20) feedPostCount = posts;
+                    if (photos >= 0 && photos <= 2) feedPhotoLimit = photos;
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
+        }
+    }
+
+    private boolean savePreferences() {
+        RecordStore store = null;
+        try {
+            store = RecordStore.openRecordStore(PREF_STORE, true);
+            byte[] data = (feedPostCount + "," + feedPhotoLimit).getBytes("UTF-8");
+            if (store.getNumRecords() > 0) store.setRecord(1, data, 0, data.length);
+            else store.addRecord(data, 0, data.length);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
+        }
     }
 
     private void deleteToken() {
@@ -2834,9 +2899,9 @@ public class VK4MENext extends MIDlet
                     Vector posts = VKJson.getArray(response, "items");
                     Vector profiles = VKJson.getArray(response, "profiles");
                     Vector groups = VKJson.getArray(response, "groups");
-                    int photoBudget = 4;
+                    int photoBudget = feedPhotoLimit * feedPostCount;
                     int postLimit = posts.size();
-                    if (postLimit > 10) postLimit = 10;
+                    if (postLimit > feedPostCount) postLimit = feedPostCount;
 
                     for (int i = 0; i < postLimit; i++) {
                         Hashtable post = VKJson.asObject(posts.elementAt(i));
