@@ -890,7 +890,7 @@ public class VK4MENext extends MIDlet
         }
         if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
             newsAppendMode = true;
-            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == nextPageCommand && pagedMethod != null) {
@@ -905,7 +905,7 @@ public class VK4MENext extends MIDlet
         if (s == newsForm && c == refreshCommand && currentMethod != null) {
             newsAppendMode = false;
             newsNextFrom = "";
-            requestNews("newsfeed.get?filters=post&count=10&extended=1");
+            requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1");
             return;
         }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
