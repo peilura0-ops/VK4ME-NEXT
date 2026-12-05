@@ -393,6 +393,10 @@ public class VK4MENext extends MIDlet
             }
             return;
         }
+        if (command == photoOpenCommand && item instanceof LazyFeedPhotoItem) {
+            openLazyPhotoViewer((LazyFeedPhotoItem)item);
+            return;
+        }
         if (command == photoOpenCommand && item instanceof ImageItem) {
             Image selected = ((ImageItem)item).getImage();
             int index = feedPhotoImages.indexOf(selected);
@@ -1422,16 +1426,8 @@ public class VK4MENext extends MIDlet
                                 }
                             }
                         }
-                        final Vector loadedImages = new Vector();
                         final Vector loadedVideoThumbs = new Vector();
-                        for (int i = 0; i < photoUrls.size(); i++) {
-                            Vector urls = (Vector)photoUrls.elementAt(i);
-                            Vector images = new Vector();
-                            for (int j = 0; j < urls.size(); j++) {
-                                Image image = downloadFeedImage((String)urls.elementAt(j));
-                                if (image != null) images.addElement(image);
-                            }
-                            loadedImages.addElement(images);
+                        for (int i = 0; i < videoThumbLists.size(); i++) {
                             Vector vt = (Vector)videoThumbLists.elementAt(i); Vector vi = new Vector();
                             for (int j = 0; j < vt.size(); j++) { Image im = downloadFeedImage((String)vt.elementAt(j)); if (im != null) vi.addElement(im); }
                             loadedVideoThumbs.addElement(vi);
@@ -1451,14 +1447,9 @@ public class VK4MENext extends MIDlet
                                 for (int i = 0; i < bodies.size(); i++) {
                                     feed.append(new VKCardItem((String)bodies.elementAt(i)));
                                     appendFeedAudio(feed, (Vector)audioLabelLists.elementAt(i), (Vector)audioUrlLists.elementAt(i));
-                                    Vector images = (Vector)loadedImages.elementAt(i);
-                                    for (int j = 0; j < images.size(); j++) {
-                                        Image image = (Image)images.elementAt(j);
-                                        feedPhotoImages.addElement(image);
-                                        ImageItem item = new ImageItem(null, image, ImageItem.LAYOUT_CENTER, "Фото недоступно");
-                                        item.setDefaultCommand(photoOpenCommand);
-                                        item.setItemCommandListener(VK4MENext.this);
-                                        feed.append(item);
+                                    Vector photoUrlsForPost = (Vector)photoUrls.elementAt(i);
+                                    for (int j = 0; j < photoUrlsForPost.size(); j++) {
+                                        feed.append(new LazyFeedPhotoItem((String)photoUrlsForPost.elementAt(j)));
                                     }
                                     Vector vt = (Vector)loadedVideoThumbs.elementAt(i); Vector vu = (Vector)videoTargetLists.elementAt(i);
                                     for (int j = 0; j < vt.size() && j < vu.size(); j++) {
@@ -1495,6 +1486,83 @@ public class VK4MENext extends MIDlet
         }
     }
 
+
+
+    private class LazyFeedPhotoItem extends CustomItem {
+        private String imageUrl;
+        private Image loadedImage;
+        private boolean loading = false;
+        private boolean attempted = false;
+        private String status = "↓ Фото загрузится при прокрутке сюда";
+
+        LazyFeedPhotoItem(String url) {
+            super("Фотография");
+            imageUrl = url == null ? "" : url;
+            setDefaultCommand(photoOpenCommand);
+            setItemCommandListener(VK4MENext.this);
+        }
+
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 90; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) {
+            return loadedImage == null ? 90 : Math.max(90, loadedImage.getHeight());
+        }
+
+        protected void paint(Graphics g, int width, int height) {
+            g.setColor(238, 244, 250);
+            g.fillRoundRect(0, 0, width, height, 8, 8);
+            if (loadedImage != null) {
+                g.drawImage(loadedImage, width / 2, 4, Graphics.TOP | Graphics.HCENTER);
+            } else {
+                g.setColor(45, 80, 120);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+                g.drawString(status, 8, height / 2, Graphics.LEFT | Graphics.BASELINE);
+            }
+        }
+
+        protected boolean traverse(int direction, int viewportWidth, int viewportHeight, int[] visibleRect) {
+            if (!attempted && !loading) loadWhenVisible();
+            return false;
+        }
+
+        private void loadWhenVisible() {
+            attempted = true;
+            loading = true;
+            status = "Загружаю фотографию...";
+            repaint();
+            final LazyFeedPhotoItem self = this;
+            Thread loader = new Thread(new Runnable() {
+                public void run() {
+                    final Image image = downloadFeedImage(imageUrl);
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            loading = false;
+                            loadedImage = image;
+                            status = image == null ? "Не удалось загрузить фото" : "";
+                            repaint();
+                            invalidate();
+                        }
+                    });
+                }
+            });
+            loader.start();
+        }
+
+        Image getLoadedImage() { return loadedImage; }
+    }
+
+    private void openLazyPhotoViewer(LazyFeedPhotoItem item) {
+        Image image = item.getLoadedImage();
+        if (image == null) {
+            showText("Фотография ещё загружается. Прокрути до неё и подожди немного.");
+            return;
+        }
+        Vector one = new Vector();
+        one.addElement(image);
+        photoViewerCanvas = new PhotoViewerCanvas(one, 0);
+        display.setCurrent(photoViewerCanvas);
+    }
 
     private class ProfileBannerItem extends CustomItem {
         private String title;
@@ -2644,29 +2712,14 @@ public class VK4MENext extends MIDlet
                             }
                         }
                     }
-                    Vector loadedAvatars = new Vector();
-                    for (int i = 0; i < avatarUrls.size(); i++) {
-                        String avatarUrl = (String)avatarUrls.elementAt(i);
-                        loadedAvatars.addElement(avatarUrl.length() > 0 ? downloadFeedImage(avatarUrl) : null);
-                    }
-                    Vector loadedImages = new Vector();
                     Vector loadedVideoThumbs = new Vector();
-                    for (int i = 0; i < photoLists.size(); i++) {
-                        Vector urls = (Vector)photoLists.elementAt(i);
-                        Vector images = new Vector();
-                        for (int j = 0; j < urls.size(); j++) {
-                            Image image = downloadFeedImage((String)urls.elementAt(j));
-                            if (image != null) images.addElement(image);
-                        }
-                        loadedImages.addElement(images);
+                    for (int i = 0; i < videoThumbLists.size(); i++) {
                         Vector vt = (Vector)videoThumbLists.elementAt(i); Vector vi = new Vector();
                         for (int j = 0; j < vt.size(); j++) { Image im = downloadFeedImage((String)vt.elementAt(j)); if (im != null) vi.addElement(im); }
                         loadedVideoThumbs.addElement(vi);
                     }
 
-                    final Vector finalImages = loadedImages;
                     final Vector finalVideoThumbs = loadedVideoThumbs;
-                    final Vector finalAvatars = loadedAvatars;
                     display.callSerially(new Runnable() {
                         public void run() {
                             if (!newsAppendMode || newsForm == null) {
@@ -2676,18 +2729,11 @@ public class VK4MENext extends MIDlet
                             }
                             newsForm.append(new StringItem(null, newsAppendMode ? "↓ Новые публикации загружены" : "Лента новостей"));
                             for (int i = 0; i < bodies.size(); i++) {
-                                Image avatar = (Image)finalAvatars.elementAt(i);
-                                if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
                                 newsForm.append(new VKCardItem((String)bodies.elementAt(i)));
                                 appendFeedAudio(newsForm, (Vector)audioLabelLists.elementAt(i), (Vector)audioUrlLists.elementAt(i));
-                                Vector images = (Vector)finalImages.elementAt(i);
-                                for (int j = 0; j < images.size(); j++) {
-                                    Image image = (Image)images.elementAt(j);
-                                    feedPhotoImages.addElement(image);
-                                    ImageItem photoItem = new ImageItem(null, image, ImageItem.LAYOUT_CENTER, "Фото недоступно");
-                                    photoItem.setDefaultCommand(photoOpenCommand);
-                                    photoItem.setItemCommandListener(VK4MENext.this);
-                                    newsForm.append(photoItem);
+                                Vector photoUrlsForPost = (Vector)photoLists.elementAt(i);
+                                for (int j = 0; j < photoUrlsForPost.size(); j++) {
+                                    newsForm.append(new LazyFeedPhotoItem((String)photoUrlsForPost.elementAt(j)));
                                 }
                                 Vector vt = (Vector)finalVideoThumbs.elementAt(i); Vector vu = (Vector)videoTargetLists.elementAt(i);
                                 for (int j = 0; j < vt.size() && j < vu.size(); j++) {
