@@ -88,6 +88,9 @@ public class VK4MENext extends MIDlet
     private Command videoAttachmentOpenCommand;
     private Vector feedVideoThumbImages = new Vector();
     private Vector feedVideoTargetUrls = new Vector();
+    private Command feedAudioOpenCommand;
+    private Vector feedAudioItems = new Vector();
+    private Vector feedAudioUrls = new Vector();
     private Command nextPageCommand;
     private int pageOffset = 0;
     private String pagedMethod = null;
@@ -185,6 +188,7 @@ public class VK4MENext extends MIDlet
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
         videoAttachmentOpenCommand = new Command("Смотреть видео", Command.OK, 1);
+        feedAudioOpenCommand = new Command("Воспроизвести трек", Command.OK, 1);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
         newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
         groupNextCommand = new Command("Загрузить ещё ↓", Command.SCREEN, 3);
@@ -367,6 +371,14 @@ public class VK4MENext extends MIDlet
                 request("wall.getComments?owner_id=" + encode(currentCommentsOwnerId) +
                     "&post_id=" + encode(currentCommentsPostId) +
                     "&count=30&extended=1&thread_items_count=10");
+            }
+            return;
+        }
+        if (command == feedAudioOpenCommand && item instanceof StringItem) {
+            int index = feedAudioItems.indexOf(item);
+            if (index >= 0 && index < feedAudioUrls.size()) {
+                String url = (String)feedAudioUrls.elementAt(index);
+                showMusicForm(); musicUrlField.setString(url); playMusicStream(url);
             }
             return;
         }
@@ -1368,6 +1380,8 @@ public class VK4MENext extends MIDlet
             final Vector photoUrls = new Vector();
             final Vector videoThumbLists = new Vector();
             final Vector videoTargetLists = new Vector();
+            final Vector audioLabelLists = new Vector();
+            final Vector audioUrlLists = new Vector();
             int limit = posts.size();
             if (limit > 10) limit = 10;
             for (int i = 0; i < limit; i++) {
@@ -1390,6 +1404,8 @@ public class VK4MENext extends MIDlet
                 Vector vt = new Vector(); Vector vu = new Vector();
                 collectFeedVideoData(post, vt, vu, 0);
                 videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
+                Vector al = new Vector(); Vector au = new Vector(); collectFeedAudioData(post, al, au, 0);
+                audioLabelLists.addElement(al); audioUrlLists.addElement(au);
             }
             showText(groupAppendMode ? "Загружаю следующие публикации сообщества..." : "Загружаю публикации сообщества...");
             Thread worker = new Thread(new Runnable() {
@@ -1418,11 +1434,12 @@ public class VK4MENext extends MIDlet
                                 } else {
                                     feed = new Form("Сообщество VK");
                                     appendVKHeader(feed, "Публикации сообщества");
-                                    feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
+                                    feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements(); feedAudioItems.removeAllElements(); feedAudioUrls.removeAllElements();
                                     groupFeedForm = feed;
                                 }
                                 for (int i = 0; i < bodies.size(); i++) {
                                     feed.append(new VKCardItem((String)bodies.elementAt(i)));
+                                    appendFeedAudio(feed, (Vector)audioLabelLists.elementAt(i), (Vector)audioUrlLists.elementAt(i));
                                     Vector images = (Vector)loadedImages.elementAt(i);
                                     for (int j = 0; j < images.size(); j++) {
                                         Image image = (Image)images.elementAt(j);
@@ -2556,6 +2573,8 @@ public class VK4MENext extends MIDlet
                 final Vector photoLists = new Vector();
                 final Vector videoThumbLists = new Vector();
                 final Vector videoTargetLists = new Vector();
+                final Vector audioLabelLists = new Vector();
+                final Vector audioUrlLists = new Vector();
                 final Vector avatarUrls = new Vector();
                 try {
                     Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -2599,6 +2618,8 @@ public class VK4MENext extends MIDlet
                         Vector vt = new Vector(); Vector vu = new Vector();
                         collectFeedVideoData(post, vt, vu, 0);
                         videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
+                        Vector al = new Vector(); Vector au = new Vector(); collectFeedAudioData(post, al, au, 0);
+                        audioLabelLists.addElement(al); audioUrlLists.addElement(au);
                     }
 
                     Vector loadedAvatars = new Vector();
@@ -2636,6 +2657,7 @@ public class VK4MENext extends MIDlet
                                 Image avatar = (Image)finalAvatars.elementAt(i);
                                 if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
                                 newsForm.append(new VKCardItem((String)bodies.elementAt(i)));
+                                appendFeedAudio(newsForm, (Vector)audioLabelLists.elementAt(i), (Vector)audioUrlLists.elementAt(i));
                                 Vector images = (Vector)finalImages.elementAt(i);
                                 for (int j = 0; j < images.size(); j++) {
                                     Image image = (Image)images.elementAt(j);
@@ -2695,6 +2717,39 @@ public class VK4MENext extends MIDlet
             if (id.length() > 0 && source.equals("-" + id)) return VKJson.getString(group, "name");
         }
         return "Автор ID " + source;
+    }
+
+
+    private void collectFeedAudioData(Hashtable post, Vector labels, Vector urls, int depth) {
+        if (post == null || depth > 2 || labels.size() >= 4) return;
+        Vector attachments = VKJson.getArray(post, "attachments");
+        for (int i = 0; i < attachments.size() && labels.size() < 4; i++) {
+            Hashtable attachment = VKJson.asObject(attachments.elementAt(i));
+            if (!"audio".equals(VKJson.getString(attachment, "type"))) continue;
+            Hashtable audio = VKJson.getObject(attachment, "audio");
+            String artist = VKJson.getString(audio, "artist");
+            String title = VKJson.getString(audio, "title");
+            String label = artist.length() > 0 ? artist : "Неизвестный исполнитель";
+            label += title.length() > 0 ? " — " + title : " — аудиозапись";
+            labels.addElement(label);
+            urls.addElement(VKJson.getString(audio, "url"));
+        }
+        Vector copies = VKJson.getArray(post, "copy_history");
+        for (int i = 0; i < copies.size() && labels.size() < 4; i++)
+            collectFeedAudioData(VKJson.asObject(copies.elementAt(i)), labels, urls, depth + 1);
+    }
+
+    private void appendFeedAudio(Form target, Vector labels, Vector urls) {
+        for (int i = 0; i < labels.size(); i++) {
+            String label = (String)labels.elementAt(i);
+            String url = (String)urls.elementAt(i);
+            StringItem item = new StringItem("♫ Музыка", label + (url.length() > 0 ? "\n▶ Доступно воспроизведение" : "\nСсылка недоступна через VK API"));
+            if (url.length() > 0) {
+                feedAudioItems.addElement(item); feedAudioUrls.addElement(url);
+                item.setDefaultCommand(feedAudioOpenCommand); item.setItemCommandListener(this);
+            }
+            target.append(item);
+        }
     }
 
     private void collectFeedPhotoUrls(Hashtable post, Vector urls, int depth) {
