@@ -124,6 +124,7 @@ jobs:
           mkdir -p dist
           cp build/preverified.jar dist/VK4MENext.jar
           jar ufm dist/VK4MENext.jar MANIFEST.MF
+          jar uf dist/VK4MENext.jar -C resources vk4me_icon.png
           SIZE=$(wc -c < dist/VK4MENext.jar | tr -d ' ')
           sed -i '/^MIDlet-Jar-Size:/d; /^MIDlet-Jar-URL:/d' VK4MENext.jad
           printf '\nMIDlet-Jar-Size: %s\nMIDlet-Jar-URL: VK4MENext.jar\n' "$SIZE" >> VK4MENext.jad
