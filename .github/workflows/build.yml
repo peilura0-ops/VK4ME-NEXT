@@ -66,11 +66,13 @@ jobs:
           cat > build/mmapi-src/javax/microedition/media/control/VideoControl.java <<'EOF'
           package javax.microedition.media.control;
           public interface VideoControl extends javax.microedition.media.Control {
-              public static final String USE_GUI_PRIMITIVE = "GUI";
-              Object initDisplayMode(String mode, Object arg);
+              public static final int USE_GUI_PRIMITIVE = 0;
+              public static final int USE_DIRECT_VIDEO = 1;
+              Object initDisplayMode(int mode, Object arg);
               int getSourceWidth();
               int getSourceHeight();
               void setDisplaySize(int width, int height) throws javax.microedition.media.MediaException;
+              void setDisplayLocation(int x, int y);
               void setVisible(boolean visible);
           }
           EOF
