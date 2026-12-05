@@ -671,11 +671,8 @@ VK ограничивает доступ к аудио через API. Разд�
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Не удалось отправить голосовое сообщение:
-" +
-                                e.toString() + "
-
-Проверь путь, доступ к файлам и формат OGG Opus.");
+                            showText("Не удалось отправить голосовое сообщение:\\n" +
+                                e.toString() + "\\n\\nПроверь путь, доступ к файлам и формат OGG Opus.");
                         }
                     });
                 }
