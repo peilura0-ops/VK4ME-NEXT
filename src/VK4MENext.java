@@ -186,7 +186,9 @@ public class VK4MENext extends MIDlet
                 pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
                 requestPhotos();
             } else if (index == 9) {
-                showText("МУЗЫКА\\n\\nVK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
+                showText("МУЗЫКА
+
+VK ограничивает доступ к аудио через API. Раздел не будет имитировать воспроизведение. Поддержку добавим для официально доступных источников.");
             } else if (index == 10) {\n                showVoiceForm();\n            } else if (index == 11) {\n                showSettings();\n            } else {
                 destroyApp(true);
                 notifyDestroyed();
@@ -392,7 +394,8 @@ public class VK4MENext extends MIDlet
                     });
                 } catch (Exception e) {
                     final String error = e.toString();
-                    display.callSerially(new Runnable() { public void run() { showText("Ошибка загрузки фото:\\n" + error); } });
+                    display.callSerially(new Runnable() { public void run() { showText("Ошибка загрузки фото:
+" + error); } });
                 } finally {
                     try { if (in != null) in.close(); if (con != null) con.close(); } catch (Exception ignored) { }
                 }
@@ -475,7 +478,8 @@ public class VK4MENext extends MIDlet
                     });
                 } catch (Exception e) {
                     final String error = e.toString();
-                    display.callSerially(new Runnable() { public void run() { showText("Не удалось открыть фото:\\n" + error); } });
+                    display.callSerially(new Runnable() { public void run() { showText("Не удалось открыть фото:
+" + error); } });
                 } finally {
                     try { if (in != null) in.close(); if (con != null) con.close(); } catch (Exception ignored) { }
                 }
@@ -651,8 +655,11 @@ public class VK4MENext extends MIDlet
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText("Не удалось отправить голосовое сообщение:\\n" +
-                                e.toString() + "\\n\\nПроверь путь, доступ к файлам и формат OGG Opus.");
+                            showText("Не удалось отправить голосовое сообщение:
+" +
+                                e.toString() + "
+
+Проверь путь, доступ к файлам и формат OGG Opus.");
                         }
                     });
                 }
@@ -718,7 +725,8 @@ public class VK4MENext extends MIDlet
                     });
                 } catch (Exception e) {
                     final String error = e.toString();
-                    display.callSerially(new Runnable() { public void run() { showText("Ошибка отправки:\\n" + error); } });
+                    display.callSerially(new Runnable() { public void run() { showText("Ошибка отправки:
+" + error); } });
                 } finally {
                     try { if (in != null) in.close(); if (con != null) con.close(); } catch (Exception ignored) { }
                 }
@@ -770,7 +778,8 @@ public class VK4MENext extends MIDlet
                     display.callSerially(new Runnable() {
                         public void run() {
                             newsNextFrom = "";
-                            showText("Ошибка загрузки новостей:\\n" + error);
+                            showText("Ошибка загрузки новостей:
+" + error);
                         }
                     });
                 } finally {
