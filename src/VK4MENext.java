@@ -39,6 +39,9 @@ public class VK4MENext extends MIDlet
     private List friendList;
     private Vector friendIds = new Vector();
     private Vector userIds = new Vector();
+    private Vector groupIds = new Vector();
+    private List groupList;
+    private Command openGroupCommand;
     private Command openUserCommand;
     private Command openConversationCommand;
     private Command replyCommand;
@@ -114,6 +117,7 @@ public class VK4MENext extends MIDlet
         openUserCommand = new Command("Профиль", Command.OK, 1);
         openConversationCommand = new Command("Открыть диалог", Command.OK, 1);
         replyCommand = new Command("Ответить", Command.SCREEN, 2);
+        openGroupCommand = new Command("Открыть сообщество", Command.OK, 1);
 
         if (token.length() == 0) {
             showLogin();
@@ -236,6 +240,14 @@ public class VK4MENext extends MIDlet
             return;
         }
 
+        if (s == groupList && c == openGroupCommand) {
+            int selected = groupList.getSelectedIndex();
+            if (selected >= 0 && selected < groupIds.size()) {
+                String groupId = (String)groupIds.elementAt(selected);
+                request("wall.get?owner_id=-" + encode(groupId) + "&count=20&filter=all");
+            }
+            return;
+        }
         if (s == conversationList && c == openConversationCommand) {
             int selected = conversationList.getSelectedIndex();
             if (selected >= 0 && selected < conversationPeerIds.size()) {
@@ -426,6 +438,65 @@ public class VK4MENext extends MIDlet
             if (items.size() == 0) out.append("Сообщений пока нет.");
             return limitFeedText(out.toString(), 11500);
         } catch (Exception e) { return "Ошибка чтения диалога: " + e.toString(); }
+    }
+
+    private void showGroupResults(String json, String method) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) { showText(VKFormatter.format(method, json)); return; }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            groupIds.removeAllElements();
+            groupList = new List(method.indexOf("groups.search") == 0 ? "Поиск сообществ" : "Мои сообщества", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable group = VKJson.asObject(items.elementAt(i));
+                String id = VKJson.getString(group, "id");
+                if (id.length() == 0) continue;
+                String name = VKJson.getString(group, "name");
+                String activity = VKJson.getString(group, "activity");
+                String members = VKJson.getString(group, "members_count");
+                if (name.length() == 0) name = "Сообщество";
+                String row = name;
+                if (activity.length() > 0) row += " / " + activity;
+                if (members.length() > 0) row += " · " + members + " участников";
+                groupIds.addElement(id);
+                groupList.append(limitFeedText(row, 90), null);
+            }
+            if (groupIds.size() == 0) { showText("Сообщества не найдены или VK не вернул список.\n\n" + VKFormatter.format(method, json)); return; }
+            groupList.setSelectCommand(openGroupCommand);
+            groupList.addCommand(new Command("Назад", Command.BACK, 2));
+            groupList.setCommandListener(this);
+            display.setCurrent(groupList);
+        } catch (Exception e) { showText("Ошибка списка сообществ: " + e.toString()); }
+    }
+
+    private String formatGroupWall(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) return VKFormatter.format("wall.get", json);
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            StringBuffer out = new StringBuffer();
+            out.append("СТЕНА СООБЩЕСТВА\n\n");
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable post = VKJson.asObject(items.elementAt(i));
+                String text = VKJson.getString(post, "text");
+                String date = VKJson.getString(post, "date");
+                Hashtable likes = VKJson.getObject(post, "likes");
+                Hashtable comments = VKJson.getObject(post, "comments");
+                out.append("Запись ").append(i + 1);
+                if (date.length() > 0) out.append(" · ").append(date);
+                out.append("\n");
+                out.append(text.length() == 0 ? "[публикация с вложениями]" : text);
+                out.append("\n♥ ").append(VKJson.getString(likes, "count"));
+                out.append("   Комментарии: ").append(VKJson.getString(comments, "count"));
+                out.append("\n--------------------------------\n");
+            }
+            if (items.size() == 0) out.append("Записей нет.");
+            return limitFeedText(out.toString(), 11500);
+        } catch (Exception e) { return "Ошибка чтения стены: " + e.toString(); }
     }
 
     private void showFriendResults(String json) {
@@ -1285,10 +1356,9 @@ public class VK4MENext extends MIDlet
                     int total = 0;
 
                     while ((count = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, count);
                         total += count;
-
-                        if (total >= 20000) break;
+                        if (total > 60000) throw new IOException("Ответ слишком большой. Попробуй обновить раздел.");
+                        out.write(buffer, 0, count);
                     }
 
                     final String result =
@@ -1304,6 +1374,10 @@ public class VK4MENext extends MIDlet
                                 showConversations(result);
                             } else if (method.indexOf("messages.getHistory") == 0) {
                                 showText(formatMessageHistory(result));
+                            } else if (method.indexOf("groups.get") == 0 || method.indexOf("groups.search") == 0) {
+                                showGroupResults(result, method);
+                            } else if (method.indexOf("wall.get?owner_id=-") == 0) {
+                                showText(formatGroupWall(result));
                             } else {
                                 showText(VKFormatter.format(method, result));
                             }
