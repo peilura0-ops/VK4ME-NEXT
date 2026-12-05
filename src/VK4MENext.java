@@ -108,6 +108,17 @@ public class VK4MENext extends MIDlet
     private Form downloadForm;
     private StringItem downloadStatus;
     private Gauge downloadGauge;
+    private List videoList;
+    private Vector videoStreamUrls = new Vector();
+    private Vector videoWebUrls = new Vector();
+    private Vector videoTitles = new Vector();
+    private Command openVideoCommand;
+    private Command videoWebCommand;
+    private Command videoStopCommand;
+    private String currentVideoWebUrl = "";
+    private Player videoPlayer;
+    private VideoControl videoControl;
+    private Form videoPlayerForm;
 
     private String currentMethod = null;
     private String token = "";
@@ -139,6 +150,7 @@ public class VK4MENext extends MIDlet
         "Музыка",
         "Голосовое сообщение (OGG)",
         "Настройки",
+        "Видео",
         "Выход"
     };
 
@@ -164,6 +176,9 @@ public class VK4MENext extends MIDlet
         openConversationCommand = new Command("Открыть диалог", Command.OK, 1);
         replyCommand = new Command("Ответить", Command.SCREEN, 2);
         openGroupCommand = new Command("Открыть сообщество", Command.OK, 1);
+        openVideoCommand = new Command("Смотреть", Command.OK, 1);
+        videoWebCommand = new Command("Открыть в браузере", Command.SCREEN, 2);
+        videoStopCommand = new Command("Остановить", Command.STOP, 1);
         avatarOpenCommand = new Command("Открыть аватар", Command.OK, 1);
         profilePhotosCommand = new Command("Фотографии", Command.SCREEN, 2);
         profileWallCommand = new Command("Стена", Command.SCREEN, 2);
@@ -532,6 +547,8 @@ public class VK4MENext extends MIDlet
                 showVoiceForm();
             } else if (index == 14) {
                 showSettings();
+            } else if (index == 15) {
+                request("video.get?count=30&extended=1");
             } else {
                 destroyApp(true);
                 notifyDestroyed();
@@ -539,6 +556,31 @@ public class VK4MENext extends MIDlet
             return;
         }
 
+        if (s == videoList && c == openVideoCommand) {
+            int selected = videoList.getSelectedIndex();
+            if (selected >= 0 && selected < videoStreamUrls.size()) {
+                currentVideoWebUrl = (String)videoWebUrls.elementAt(selected);
+                String stream = (String)videoStreamUrls.elementAt(selected);
+                if (stream.length() > 0) playVideoStream(stream);
+                else showVideoWebFallback(selected);
+            }
+            return;
+        }
+        if (s == videoList && c == videoWebCommand) {
+            int selected = videoList.getSelectedIndex();
+            if (selected >= 0 && selected < videoWebUrls.size()) {
+                currentVideoWebUrl = (String)videoWebUrls.elementAt(selected);
+                openVideoInBrowser();
+            }
+            return;
+        }
+        if (s == videoPlayerForm) {
+            if (c == videoStopCommand || c.getCommandType() == Command.BACK) {
+                closeVideoPlayer();
+                if (videoList != null) display.setCurrent(videoList); else showMenu();
+            }
+            return;
+        }
         if (s == groupList && c == openGroupCommand) {
             int selected = groupList.getSelectedIndex();
             if (selected >= 0 && selected < groupIds.size()) {
@@ -812,6 +854,148 @@ public class VK4MENext extends MIDlet
             if (items.size() == 0) out.append("Сообщений пока нет.");
             return limitFeedText(out.toString(), 11500);
         } catch (Exception e) { return "Ошибка чтения диалога: " + e.toString(); }
+    }
+
+    private void showVideoResults(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) {
+                showText(VKFormatter.format("video.get", json));
+                return;
+            }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            videoStreamUrls.removeAllElements();
+            videoWebUrls.removeAllElements();
+            videoTitles.removeAllElements();
+            videoList = new List("Видео VK", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable video = VKJson.asObject(items.elementAt(i));
+                String title = VKJson.getString(video, "title");
+                String duration = VKJson.getString(video, "duration");
+                String owner = VKJson.getString(video, "owner_id");
+                String id = VKJson.getString(video, "id");
+                if (title.length() == 0) title = "Видеозапись " + (i + 1);
+                String row = title;
+                if (duration.length() > 0) row += " [" + formatVideoDuration(duration) + "]";
+                Hashtable files = VKJson.getObject(video, "files");
+                String stream = VKJson.getString(files, "mp4_240");
+                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_360");
+                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_480");
+                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_720");
+                if (stream.length() == 0) stream = VKJson.getString(files, "mp4_1080");
+                String web = VKJson.getString(video, "player");
+                if (web.length() == 0 && owner.length() > 0 && id.length() > 0)
+                    web = "https://vk.com/video" + owner + "_" + id;
+                videoStreamUrls.addElement(stream);
+                videoWebUrls.addElement(web);
+                videoTitles.addElement(title);
+                videoList.append(limitFeedText(row, 90), null);
+            }
+            if (items.size() == 0) {
+                showText("VK не вернул видеозаписи.\n\nПроверь доступ к видео и разрешения токена.");
+                return;
+            }
+            videoList.setSelectCommand(openVideoCommand);
+            videoList.addCommand(videoWebCommand);
+            videoList.addCommand(new Command("Назад", Command.BACK, 3));
+            videoList.setCommandListener(this);
+            display.setCurrent(videoList);
+        } catch (Exception e) {
+            showText("Ошибка списка видео: " + e.toString());
+        }
+    }
+
+    private String formatVideoDuration(String value) {
+        try {
+            int seconds = Integer.parseInt(value);
+            int minutes = seconds / 60;
+            int rest = seconds % 60;
+            return minutes + ":" + (rest < 10 ? "0" : "") + rest;
+        } catch (Exception e) {
+            return value;
+        }
+    }
+
+    private void showVideoWebFallback(int index) {
+        String title = (String)videoTitles.elementAt(index);
+        showText("Видеозапись: " + title +
+            "\n\nVK не предоставил прямой MP4-поток через API. " +
+            "Попробуй открыть страницу видеозаписи в браузере кнопкой «Открыть в браузере».");
+    }
+
+    private void playVideoStream(final String streamUrl) {
+        showText("Подготавливаю видеопоток...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final Player player = Manager.createPlayer(streamUrl);
+                    player.realize();
+                    final Control control = player.getControl("VideoControl");
+                    if (!(control instanceof VideoControl)) {
+                        player.close();
+                        throw new Exception("Телефон не предоставил VideoControl для этого формата.");
+                    }
+                    final VideoControl vc = (VideoControl)control;
+                    final Object displayable = vc.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
+                    if (!(displayable instanceof Item)) {
+                        player.close();
+                        throw new Exception("Видеодвижок не смог создать область вывода изображения.");
+                    }
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            try {
+                                closeVideoPlayer();
+                                videoPlayer = player;
+                                videoControl = vc;
+                                videoPlayerForm = new Form("Видеоплеер VK");
+                                videoPlayerForm.append((Item)displayable);
+                                videoPlayerForm.append(new StringItem(null, "Воспроизведение видео"));
+                                videoPlayerForm.addCommand(videoStopCommand);
+                                videoPlayerForm.addCommand(new Command("Назад", Command.BACK, 2));
+                                videoPlayerForm.setCommandListener(VK4MENext.this);
+                                vc.setVisible(true);
+                                player.start();
+                                display.setCurrent(videoPlayerForm);
+                            } catch (Exception e) {
+                                try { player.close(); } catch (Exception ignored) { }
+                                showText("Не удалось вывести видео: " + e.toString());
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            showText("Не удалось запустить видео на телефоне: " + e.toString() +
+                                "\n\nВозможно, формат или видеовывод не поддерживается. Можно открыть ролик в браузере.");
+                        }
+                    });
+                }
+            }
+        });
+        worker.start();
+    }
+
+    private void openVideoInBrowser() {
+        if (currentVideoWebUrl == null || currentVideoWebUrl.length() == 0) {
+            showText("Ссылка на страницу видео отсутствует.");
+            return;
+        }
+        try {
+            platformRequest(currentVideoWebUrl);
+        } catch (Exception e) {
+            showText("Не удалось открыть браузер: " + e.toString());
+        }
+    }
+
+    private void closeVideoPlayer() {
+        try { if (videoControl != null) videoControl.setVisible(false); } catch (Exception ignored) { }
+        try { if (videoPlayer != null) videoPlayer.stop(); } catch (Exception ignored) { }
+        try { if (videoPlayer != null) videoPlayer.close(); } catch (Exception ignored) { }
+        videoControl = null;
+        videoPlayer = null;
+        videoPlayerForm = null;
     }
 
     private void showGroupResults(String json, String method) {
@@ -2334,6 +2518,8 @@ public class VK4MENext extends MIDlet
                                 showConversations(result);
                             } else if (method.indexOf("messages.getHistory") == 0) {
                                 showText(formatMessageHistory(result));
+                            } else if (method.indexOf("video.get") == 0) {
+                                showVideoResults(result);
                             } else if (method.indexOf("groups.get") == 0 || method.indexOf("groups.search") == 0) {
                                 showGroupResults(result, method);
                             } else if (method.indexOf("wall.getComments") == 0) {
