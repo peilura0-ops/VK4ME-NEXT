@@ -2,7 +2,7 @@ name: Build VK4ME NEXT
 
 on:
   push:
-    branches: [main, ui-drawer-music-player]
+    branches: [main, ui-drawer-music-player, news-home-screen]
   workflow_dispatch:
 
 jobs:
