@@ -1836,7 +1836,10 @@ public class VK4MENext extends MIDlet
             g.setColor(themeMode == 2 ? 35 : (themeMode == 1 ? 238 : 0),
                 themeMode == 2 ? 42 : (themeMode == 1 ? 242 : 119),
                 themeMode == 2 ? 54 : (themeMode == 1 ? 246 : 255));
-            g.fillRoundRect(0,0,width,height,7,7);
+            if (cardStyle == 1) g.fillRect(0,0,width,height);
+            else g.fillRoundRect(0,0,width,height,cardStyle == 0 ? 10 : 2,cardStyle == 0 ? 10 : 2);
+            setAccentColor(g);
+            g.fillRect(0,height-3,width,3);
             g.setColor(themeMode == 1 ? 35 : 255);
             g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_BOLD,Font.SIZE_MEDIUM));
             String title = heading;
@@ -1873,7 +1876,7 @@ public class VK4MENext extends MIDlet
         protected int getMinContentWidth() { return 180; }
         protected int getMinContentHeight() { return 30; }
         protected int getPrefContentWidth(int height) { return 220; }
-        protected int getPrefContentHeight(int width) { return 18 + lines.size() * (textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13)); }
+        protected int getPrefContentHeight(int width) { return 18 + lines.size() * ((textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13)) + (controlScale == 2 ? 5 : (controlScale == 0 ? 0 : 2))); }
         protected void paint(Graphics g, int width, int height) {
             if (themeMode == 2) {
                 g.setColor(35,42,54);
@@ -1882,14 +1885,17 @@ public class VK4MENext extends MIDlet
             } else {
                 g.setColor(255,255,255);
             }
-            g.fillRoundRect(0,0,width,height,6,6);
+            if (cardStyle == 1) g.fillRect(0,0,width,height);
+            else g.fillRoundRect(0,0,width,height,cardStyle == 0 ? 10 : 2,cardStyle == 0 ? 10 : 2);
             setAccentColor(g);
             if (cardStyle != 1) g.fillRect(0,0,controlScale == 2 ? 5 : 3,height);
             g.setColor(themeMode == 2 ? 235 : 44, themeMode == 2 ? 239 : 57, themeMode == 2 ? 245 : 72);
             int fontStyle = textSizeMode == 2 ? Font.SIZE_LARGE : (textSizeMode == 1 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL);
             g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,fontStyle));
             int lineHeight = textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13);
-            for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),9,7+i*lineHeight,Graphics.TOP|Graphics.LEFT);
+            int leftPadding = controlScale == 0 ? 6 : (controlScale == 2 ? 13 : 9);
+            int extraGap = controlScale == 2 ? 5 : (controlScale == 0 ? 0 : 2);
+            for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),leftPadding,7+i*(lineHeight+extraGap),Graphics.TOP|Graphics.LEFT);
             if (cardStyle == 2 || surfaceMode == 1) {
                 g.setColor(themeMode == 2 ? 85 : 205,themeMode == 2 ? 95 : 215,themeMode == 2 ? 110 : 225);
                 if (cardStyle == 1) g.drawRect(0,0,width-1,height-1);
@@ -1897,6 +1903,78 @@ public class VK4MENext extends MIDlet
             } else if (cardStyle == 0) {
                 g.setColor(225,231,238); g.drawRoundRect(0,0,width-1,height-1,8,8);
             }
+        }
+    }
+
+    private void pushStatValue(Vector values, int value) {
+        values.addElement(new Integer(value < 0 ? 0 : value));
+        while (values.size() > 12) values.removeElementAt(0);
+    }
+
+    private void showStatistics() {
+        Form stats = new Form("Статистика VK4ME");
+        appendVKHeader(stats, "Статистика использования");
+        stats.append(new StringItem(null, "Сеанс с момента запуска приложения. Учёт трафика включает ответы и файлы, загруженные через общий загрузчик; фоновый трафик телефона не учитывается."));
+        stats.append(new StringItem("Получено данных", formatBytes(totalTrafficBytes)));
+        stats.append(new StringItem("Публикаций обработано", String.valueOf(totalFeedPosts)));
+        stats.append(new StringItem(null, "Трафик по последним загрузкам (КБ)"));
+        if (recentTraffic.size() == 0) stats.append("Пока нет данных о загрузках.");
+        else stats.append(new MiniBarChart("КБ", recentTraffic));
+        stats.append(new StringItem(null, "Публикации в последних обновлениях"));
+        if (recentActivity.size() == 0) stats.append("Пока нет загруженных лент.");
+        else stats.append(new MiniBarChart("Посты", recentActivity));
+        stats.addCommand(new Command("Обновить", Command.SCREEN, 1));
+        stats.addCommand(new Command("Назад", Command.BACK, 2));
+        stats.setCommandListener(new CommandListener() {
+            public void commandAction(Command c, Displayable d) {
+                if ("Обновить".equals(c.getLabel())) showStatistics();
+                else showMenu();
+            }
+        });
+        display.setCurrent(stats);
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes < 1024L) return bytes + " Б";
+        if (bytes < 1048576L) return (bytes / 1024L) + " КБ";
+        return (bytes / 1048576L) + " МБ";
+    }
+
+    private class MiniBarChart extends CustomItem {
+        private Vector values;
+        private String caption;
+        MiniBarChart(String label, Vector data) { super(label); caption = label; values = data; }
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 94; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) { return 112; }
+        protected void paint(Graphics g, int width, int height) {
+            g.setColor(themeMode == 2 ? 35 : (themeMode == 1 ? 248 : 255),
+                themeMode == 2 ? 42 : (themeMode == 1 ? 249 : 255),
+                themeMode == 2 ? 54 : (themeMode == 1 ? 251 : 255));
+            g.fillRoundRect(0,0,width,height,7,7);
+            int max = 1;
+            for (int i=0;i<values.size();i++) {
+                int v = ((Integer)values.elementAt(i)).intValue();
+                if (v > max) max = v;
+            }
+            int left = 5, top = 7, bottom = height - 19;
+            int usable = bottom - top;
+            int slot = (width - 12) / Math.max(1, values.size());
+            for (int i=0;i<values.size();i++) {
+                int v = ((Integer)values.elementAt(i)).intValue();
+                int barHeight = (int)(((long)v * usable) / max);
+                if (barHeight < 2) barHeight = 2;
+                setAccentColor(g);
+                int x = left + i * slot + 1;
+                g.fillRect(x, bottom - barHeight, Math.max(2, slot - 3), barHeight);
+                g.setColor(themeMode == 2 ? 225 : 70, themeMode == 2 ? 230 : 80, themeMode == 2 ? 238 : 90);
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+                String value = String.valueOf(v);
+                if (slot >= 16) g.drawString(value, x, bottom + 2, Graphics.TOP | Graphics.LEFT);
+            }
+            g.setColor(themeMode == 2 ? 220 : 90, themeMode == 2 ? 225 : 100, themeMode == 2 ? 235 : 110);
+            g.drawLine(3,bottom,width-3,bottom);
         }
     }
 
