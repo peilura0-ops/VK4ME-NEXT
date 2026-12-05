@@ -125,8 +125,10 @@ public class VK4MENext extends MIDlet
     private Command videoStopCommand;
     private Command videoPauseCommand;
     private Command videoResumeCommand;
+    private Command videoExternalCommand;
     private boolean videoPaused = false;
     private String currentVideoWebUrl = "";
+    private String currentVideoStreamUrl = "";
     private Player videoPlayer;
     private VideoControl videoControl;
     private Form videoPlayerForm;
@@ -226,6 +228,7 @@ public class VK4MENext extends MIDlet
         videoStopCommand = new Command("Закрыть видео", Command.STOP, 1);
         videoPauseCommand = new Command("Пауза", Command.SCREEN, 1);
         videoResumeCommand = new Command("Продолжить", Command.SCREEN, 1);
+        videoExternalCommand = new Command("Открыть в CorePlayer", Command.SCREEN, 2);
         avatarOpenCommand = new Command("Открыть аватар", Command.OK, 1);
         profilePhotosCommand = new Command("Фотографии", Command.SCREEN, 2);
         profileWallCommand = new Command("Стена", Command.SCREEN, 2);
@@ -409,7 +412,7 @@ public class VK4MENext extends MIDlet
             int index = feedVideoThumbImages.indexOf(selected);
             if (index >= 0 && index < feedVideoTargetUrls.size()) {
                 String target = (String)feedVideoTargetUrls.elementAt(index);
-                if (target.length() > 0 && target.indexOf(".mp4") >= 0) openVideoInCorePlayer(target);
+                if (target.length() > 0 && target.indexOf(".mp4") >= 0) playVideoStream(target);
                 else if (target.length() > 0) { try { platformRequest(target); } catch (Exception e) { showText("Не удалось открыть видео: " + e.toString()); } }
                 else showText("Ссылка на просмотр видео недоступна.");
             }
@@ -558,6 +561,10 @@ public class VK4MENext extends MIDlet
                 if (!videoPaused) toggleVideoPause();
             } else if (c == videoResumeCommand) {
                 if (videoPaused) toggleVideoPause();
+            } else if (c == videoExternalCommand) {
+                String externalUrl = currentVideoStreamUrl;
+                closeVideoPlayer();
+                openVideoInCorePlayer(externalUrl);
             } else if (c == videoStopCommand || c.getCommandType() == Command.BACK) {
                 closeVideoPlayer();
                 if (videoList != null) display.setCurrent(videoList);
@@ -678,7 +685,7 @@ public class VK4MENext extends MIDlet
             if (selected >= 0 && selected < videoStreamUrls.size()) {
                 currentVideoWebUrl = (String)videoWebUrls.elementAt(selected);
                 String stream = (String)videoStreamUrls.elementAt(selected);
-                if (stream.length() > 0) openVideoInCorePlayer(stream);
+                if (stream.length() > 0) playVideoStream(stream);
                 else showVideoWebFallback(selected);
             }
             return;
@@ -696,6 +703,10 @@ public class VK4MENext extends MIDlet
                 if (!videoPaused) toggleVideoPause();
             } else if (c == videoResumeCommand) {
                 if (videoPaused) toggleVideoPause();
+            } else if (c == videoExternalCommand) {
+                String externalUrl = currentVideoStreamUrl;
+                closeVideoPlayer();
+                openVideoInCorePlayer(externalUrl);
             } else if (c == videoStopCommand || c.getCommandType() == Command.BACK) {
                 closeVideoPlayer();
                 if (videoList != null) display.setCurrent(videoList); else showMenu();
@@ -1297,6 +1308,7 @@ public class VK4MENext extends MIDlet
 
     private void playVideoStream(final String streamUrl) {
         closeVideoPlayer();
+        currentVideoStreamUrl = streamUrl;
         videoPaused = false;
         showText("Подготавливаю видеопоток для Nokia...");
         Thread worker = new Thread(new Runnable() {
@@ -1316,6 +1328,7 @@ public class VK4MENext extends MIDlet
                     canvas.setFullScreenMode(true);
                     canvas.addCommand(videoPauseCommand);
                     canvas.addCommand(videoResumeCommand);
+                    canvas.addCommand(videoExternalCommand);
                     canvas.addCommand(videoStopCommand);
                     canvas.addCommand(new Command("Назад", Command.BACK, 2));
                     canvas.setCommandListener(VK4MENext.this);
@@ -1409,6 +1422,7 @@ public class VK4MENext extends MIDlet
                                     "Встроенный видеовывод · Nokia 5730"));
                                 videoPlayerForm.addCommand(videoPauseCommand);
                                 videoPlayerForm.addCommand(videoResumeCommand);
+                                videoPlayerForm.addCommand(videoExternalCommand);
                                 videoPlayerForm.addCommand(videoStopCommand);
                                 videoPlayerForm.addCommand(new Command("Назад", Command.BACK, 2));
                                 videoPlayerForm.setCommandListener(VK4MENext.this);
