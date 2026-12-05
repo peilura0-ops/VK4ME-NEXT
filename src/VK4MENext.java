@@ -52,6 +52,7 @@ public class VK4MENext extends MIDlet
     private Command refreshCommand;
     private Command newsNextCommand;
     private String newsNextFrom = "";
+    private Form newsForm;
     private String currentMethod = null;
     private String token = "";
 
@@ -185,7 +186,7 @@ public class VK4MENext extends MIDlet
             int index = menu.getSelectedIndex();
             if (index == 0) {
                 newsNextFrom = "";
-                requestNews("newsfeed.get?filters=post&count=10");
+                requestNews("newsfeed.get?filters=post&count=10&extended=1");
             } else if (index == 1) {
                 request("messages.getConversations?count=15");
             } else if (index == 2) {
@@ -315,13 +316,22 @@ public class VK4MENext extends MIDlet
             requestPhotos();
             return;
         }
+        if (s == newsForm && c == newsNextCommand && newsNextFrom.length() > 0) {
+            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
+            return;
+        }
         if (s == viewer && c == newsNextCommand && newsNextFrom.length() > 0) {
-            requestNews("newsfeed.get?filters=post&count=10&start_from=" + encode(newsNextFrom));
+            requestNews("newsfeed.get?filters=post&count=10&extended=1&start_from=" + encode(newsNextFrom));
             return;
         }
         if (s == viewer && c == nextPageCommand && pagedMethod != null) {
             pageOffset += 50;
             request(pagedMethod + "&offset=" + pageOffset);
+            return;
+        }
+        if (s == newsForm && c == refreshCommand && currentMethod != null) {
+            newsNextFrom = "";
+            requestNews("newsfeed.get?filters=post&count=10&extended=1");
             return;
         }
         if (s == viewer && c == refreshCommand && currentMethod != null) {
@@ -923,9 +933,183 @@ public class VK4MENext extends MIDlet
         });
         worker.start();
     }
+    private void showNewsFeedResult(final String json) {
+        showText("Подготавливаю ленту и фотографии...");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                final Vector titles = new Vector();
+                final Vector bodies = new Vector();
+                final Vector photoLists = new Vector();
+                try {
+                    Hashtable root = VKJson.asObject(VKJson.parse(json));
+                    Hashtable response = VKJson.getObject(root, "response");
+                    Vector posts = VKJson.getArray(response, "items");
+                    Vector profiles = VKJson.getArray(response, "profiles");
+                    Vector groups = VKJson.getArray(response, "groups");
+                    int photoBudget = 6;
+                    int postLimit = posts.size();
+                    if (postLimit > 10) postLimit = 10;
+
+                    for (int i = 0; i < postLimit; i++) {
+                        Hashtable post = VKJson.asObject(posts.elementAt(i));
+                        String author = feedAuthor(post, profiles, groups);
+                        String date = VKJson.getString(post, "date");
+                        String text = VKJson.getString(post, "text");
+                        StringBuffer body = new StringBuffer();
+                        body.append(author).append("\n");
+                        if (date.length() > 0) body.append(date).append("\n");
+                        body.append("--------------------------------\n");
+                        if (text.length() > 0) body.append(text);
+                        else body.append("[публикация без текста]");
+                        Hashtable likes = VKJson.getObject(post, "likes");
+                        String count = VKJson.getString(likes, "count");
+                        if (count.length() > 0) body.append("\n\n♥ ").append(count);
+                        Hashtable comments = VKJson.getObject(post, "comments");
+                        count = VKJson.getString(comments, "count");
+                        if (count.length() > 0) body.append("   Комментарии: ").append(count);
+                        Hashtable reposts = VKJson.getObject(post, "reposts");
+                        count = VKJson.getString(reposts, "count");
+                        if (count.length() > 0) body.append("   Репосты: ").append(count);
+                        titles.addElement("Запись " + (i + 1));
+                        bodies.addElement(limitFeedText(body.toString(), 1800));
+
+                        Vector urls = new Vector();
+                        Vector attachments = VKJson.getArray(post, "attachments");
+                        for (int j = 0; j < attachments.size() && photoBudget > 0; j++) {
+                            Hashtable attachment = VKJson.asObject(attachments.elementAt(j));
+                            if (!"photo".equals(VKJson.getString(attachment, "type"))) continue;
+                            Hashtable photo = VKJson.getObject(attachment, "photo");
+                            String photoUrl = feedPhotoUrl(VKJson.getArray(photo, "sizes"));
+                            if (photoUrl.length() > 0) {
+                                urls.addElement(photoUrl);
+                                photoBudget--;
+                            }
+                        }
+                        photoLists.addElement(urls);
+                    }
+
+                    Vector loadedImages = new Vector();
+                    for (int i = 0; i < photoLists.size(); i++) {
+                        Vector urls = (Vector)photoLists.elementAt(i);
+                        Vector images = new Vector();
+                        for (int j = 0; j < urls.size(); j++) {
+                            Image image = downloadFeedImage((String)urls.elementAt(j));
+                            if (image != null) images.addElement(image);
+                        }
+                        loadedImages.addElement(images);
+                    }
+
+                    final Vector finalImages = loadedImages;
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            newsForm = new Form("Новости VK");
+                            for (int i = 0; i < bodies.size(); i++) {
+                                newsForm.append(new StringItem(null, (String)bodies.elementAt(i)));
+                                Vector images = (Vector)finalImages.elementAt(i);
+                                for (int j = 0; j < images.size(); j++) {
+                                    Image image = (Image)images.elementAt(j);
+                                    newsForm.append(new ImageItem(null, image, ImageItem.LAYOUT_CENTER, "Фото недоступно"));
+                                }
+                                newsForm.append(new StringItem(null, " "));
+                            }
+                            if (bodies.size() == 0) newsForm.append("Лента пуста или VK не вернул публикации.");
+                            newsForm.addCommand(new Command("Назад", Command.BACK, 1));
+                            newsForm.addCommand(refreshCommand);
+                            if (newsNextFrom.length() > 0) newsForm.addCommand(newsNextCommand);
+                            newsForm.setCommandListener(VK4MENext.this);
+                            display.setCurrent(newsForm);
+                        }
+                    });
+                } catch (Exception e) {
+                    final String error = e.toString();
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            showText("Не удалось построить ленту: " + error);
+                        }
+                    });
+                }
+            }
+        });
+        worker.start();
+    }
+
+    private String feedAuthor(Hashtable post, Vector profiles, Vector groups) {
+        String source = VKJson.getString(post, "source_id");
+        if (source.length() == 0) source = VKJson.getString(post, "owner_id");
+        if (source.length() == 0) return "VK";
+        for (int i = 0; i < profiles.size(); i++) {
+            Hashtable user = VKJson.asObject(profiles.elementAt(i));
+            if (source.equals(VKJson.getString(user, "id"))) {
+                return VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
+            }
+        }
+        for (int i = 0; i < groups.size(); i++) {
+            Hashtable group = VKJson.asObject(groups.elementAt(i));
+            String id = VKJson.getString(group, "id");
+            if (id.length() > 0 && source.equals("-" + id)) return VKJson.getString(group, "name");
+        }
+        return "Автор ID " + source;
+    }
+
+    private String feedPhotoUrl(Vector sizes) {
+        String small = "";
+        String medium = "";
+        String any = "";
+        for (int i = 0; i < sizes.size(); i++) {
+            Hashtable size = VKJson.asObject(sizes.elementAt(i));
+            String type = VKJson.getString(size, "type");
+            String url = VKJson.getString(size, "url");
+            if (url.length() == 0) continue;
+            if (any.length() == 0) any = url;
+            if ("s".equals(type) || "m".equals(type) || "q".equals(type)) small = url;
+            if ("x".equals(type)) medium = url;
+        }
+        if (small.length() > 0) return small;
+        if (medium.length() > 0) return medium;
+        return any;
+    }
+
+    private Image downloadFeedImage(String url) {
+        HttpConnection con = null;
+        InputStream in = null;
+        try {
+            con = (HttpConnection)Connector.open(url);
+            con.setRequestMethod(HttpConnection.GET);
+            con.setRequestProperty("User-Agent", "VK4ME-NEXT/0.4");
+            int status = con.getResponseCode();
+            if (status < 200 || status >= 300) return null;
+            int length = (int)con.getLength();
+            if (length > 180000) return null;
+            in = con.openInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int count;
+            int total = 0;
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > 180000) return null;
+                out.write(buffer, 0, count);
+            }
+            byte[] data = out.toByteArray();
+            if (data.length == 0) return null;
+            return Image.createImage(data, 0, data.length);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+            try { if (con != null) con.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    private String limitFeedText(String value, int max) {
+        if (value == null) return "";
+        if (value.length() <= max) return value;
+        return value.substring(0, max) + "...";
+    }
+
     private void requestNews(final String method) {
         currentMethod = method;
-        showText("Загружаю новости...");
+        showText("Загружаю ленту VK...");
         Thread worker = new Thread(new Runnable() {
             public void run() {
                 HttpConnection con = null;
@@ -959,7 +1143,7 @@ public class VK4MENext extends MIDlet
                             } catch (Exception ignored) {
                                 newsNextFrom = "";
                             }
-                            showText(VKFormatter.format(method, result));
+                            showNewsFeedResult(result);
                         }
                     });
                 } catch (Exception e) {
