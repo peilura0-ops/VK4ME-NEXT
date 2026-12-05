@@ -87,6 +87,9 @@ public class VK4MENext extends MIDlet
     private Vector photoUrls = new Vector();
     private Vector photoLabels = new Vector();
     private Command photoOpenCommand;
+    private Command videoAttachmentOpenCommand;
+    private Vector feedVideoThumbImages = new Vector();
+    private Vector feedVideoTargetUrls = new Vector();
     private Command nextPageCommand;
     private int pageOffset = 0;
     private String pagedMethod = null;
@@ -168,6 +171,7 @@ public class VK4MENext extends MIDlet
         submitCommand = new Command("Продолжить", Command.OK, 1);
         refreshCommand = new Command("Обновить", Command.SCREEN, 2);
         photoOpenCommand = new Command("Открыть фото", Command.OK, 1);
+        videoAttachmentOpenCommand = new Command("Смотреть видео", Command.OK, 1);
         nextPageCommand = new Command("Следующая страница", Command.SCREEN, 3);
         newsNextCommand = new Command("Ещё новости", Command.SCREEN, 3);
         voiceCommand = new Command("Отправить файл", Command.OK, 1);
@@ -347,6 +351,17 @@ public class VK4MENext extends MIDlet
                 request("wall.getComments?owner_id=" + encode(currentCommentsOwnerId) +
                     "&post_id=" + encode(currentCommentsPostId) +
                     "&count=30&extended=1&thread_items_count=10");
+            }
+            return;
+        }
+        if (command == videoAttachmentOpenCommand && item instanceof ImageItem) {
+            Image selected = ((ImageItem)item).getImage();
+            int index = feedVideoThumbImages.indexOf(selected);
+            if (index >= 0 && index < feedVideoTargetUrls.size()) {
+                String target = (String)feedVideoTargetUrls.elementAt(index);
+                if (target.length() > 0 && target.indexOf(".mp4") >= 0) playVideoStream(target);
+                else if (target.length() > 0) { try { platformRequest(target); } catch (Exception e) { showText("Не удалось открыть видео: " + e.toString()); } }
+                else showText("Ссылка на просмотр видео недоступна.");
             }
             return;
         }
@@ -1077,6 +1092,8 @@ public class VK4MENext extends MIDlet
             Vector posts = VKJson.getArray(response, "items");
             final Vector bodies = new Vector();
             final Vector photoUrls = new Vector();
+            final Vector videoThumbLists = new Vector();
+            final Vector videoTargetLists = new Vector();
             int limit = posts.size();
             if (limit > 10) limit = 10;
             for (int i = 0; i < limit; i++) {
@@ -1096,12 +1113,16 @@ public class VK4MENext extends MIDlet
                 Vector urls = new Vector();
                 collectFeedPhotoUrls(post, urls, 0);
                 photoUrls.addElement(urls);
+                Vector vt = new Vector(); Vector vu = new Vector();
+                collectFeedVideoData(post, vt, vu, 0);
+                videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
             }
             showText("Загружаю публикации сообщества...");
             Thread worker = new Thread(new Runnable() {
                 public void run() {
                     try {
                         final Vector loadedImages = new Vector();
+                        final Vector loadedVideoThumbs = new Vector();
                         for (int i = 0; i < photoUrls.size(); i++) {
                             Vector urls = (Vector)photoUrls.elementAt(i);
                             Vector images = new Vector();
@@ -1110,12 +1131,15 @@ public class VK4MENext extends MIDlet
                                 if (image != null) images.addElement(image);
                             }
                             loadedImages.addElement(images);
+                            Vector vt = (Vector)videoThumbLists.elementAt(i); Vector vi = new Vector();
+                            for (int j = 0; j < vt.size(); j++) { Image im = downloadFeedImage((String)vt.elementAt(j)); if (im != null) vi.addElement(im); }
+                            loadedVideoThumbs.addElement(vi);
                         }
                         display.callSerially(new Runnable() {
                             public void run() {
                                 Form feed = new Form("Сообщество VK");
                                 appendVKHeader(feed, "Публикации сообщества");
-                                feedPhotoImages.removeAllElements();
+                                feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
                                 for (int i = 0; i < bodies.size(); i++) {
                                     feed.append(new VKCardItem((String)bodies.elementAt(i)));
                                     Vector images = (Vector)loadedImages.elementAt(i);
@@ -1126,6 +1150,12 @@ public class VK4MENext extends MIDlet
                                         item.setDefaultCommand(photoOpenCommand);
                                         item.setItemCommandListener(VK4MENext.this);
                                         feed.append(item);
+                                    }
+                                    Vector vt = (Vector)loadedVideoThumbs.elementAt(i); Vector vu = (Vector)videoTargetLists.elementAt(i);
+                                    for (int j = 0; j < vt.size() && j < vu.size(); j++) {
+                                        Image im = (Image)vt.elementAt(j); feedVideoThumbImages.addElement(im); feedVideoTargetUrls.addElement((String)vu.elementAt(j));
+                                        feed.append(new StringItem(null, "▶ ВИДЕО"));
+                                        ImageItem vi = new ImageItem(null, im, ImageItem.LAYOUT_CENTER, "Обложка видео"); vi.setDefaultCommand(videoAttachmentOpenCommand); vi.setItemCommandListener(VK4MENext.this); feed.append(vi);
                                     }
                                     feed.append(new StringItem(null, " "));
                                 }
@@ -2237,6 +2267,8 @@ public class VK4MENext extends MIDlet
                 final Vector titles = new Vector();
                 final Vector bodies = new Vector();
                 final Vector photoLists = new Vector();
+                final Vector videoThumbLists = new Vector();
+                final Vector videoTargetLists = new Vector();
                 final Vector avatarUrls = new Vector();
                 try {
                     Hashtable root = VKJson.asObject(VKJson.parse(json));
@@ -2277,6 +2309,9 @@ public class VK4MENext extends MIDlet
                         while (urls.size() > photoBudget) urls.removeElementAt(urls.size() - 1);
                         photoBudget -= urls.size();
                         photoLists.addElement(urls);
+                        Vector vt = new Vector(); Vector vu = new Vector();
+                        collectFeedVideoData(post, vt, vu, 0);
+                        videoThumbLists.addElement(vt); videoTargetLists.addElement(vu);
                     }
 
                     Vector loadedAvatars = new Vector();
@@ -2285,6 +2320,7 @@ public class VK4MENext extends MIDlet
                         loadedAvatars.addElement(avatarUrl.length() > 0 ? downloadFeedImage(avatarUrl) : null);
                     }
                     Vector loadedImages = new Vector();
+                    Vector loadedVideoThumbs = new Vector();
                     for (int i = 0; i < photoLists.size(); i++) {
                         Vector urls = (Vector)photoLists.elementAt(i);
                         Vector images = new Vector();
@@ -2293,15 +2329,19 @@ public class VK4MENext extends MIDlet
                             if (image != null) images.addElement(image);
                         }
                         loadedImages.addElement(images);
+                        Vector vt = (Vector)videoThumbLists.elementAt(i); Vector vi = new Vector();
+                        for (int j = 0; j < vt.size(); j++) { Image im = downloadFeedImage((String)vt.elementAt(j)); if (im != null) vi.addElement(im); }
+                        loadedVideoThumbs.addElement(vi);
                     }
 
                     final Vector finalImages = loadedImages;
+                    final Vector finalVideoThumbs = loadedVideoThumbs;
                     final Vector finalAvatars = loadedAvatars;
                     display.callSerially(new Runnable() {
                         public void run() {
                             newsForm = new Form("Новости VK");
                             appendVKHeader(newsForm, "Новости");
-                            feedPhotoImages.removeAllElements();
+                            feedPhotoImages.removeAllElements(); feedVideoThumbImages.removeAllElements(); feedVideoTargetUrls.removeAllElements();
                             for (int i = 0; i < bodies.size(); i++) {
                                 Image avatar = (Image)finalAvatars.elementAt(i);
                                 if (avatar != null) newsForm.append(new ImageItem(null, avatar, ImageItem.LAYOUT_LEFT, "Аватар автора"));
@@ -2314,6 +2354,12 @@ public class VK4MENext extends MIDlet
                                     photoItem.setDefaultCommand(photoOpenCommand);
                                     photoItem.setItemCommandListener(VK4MENext.this);
                                     newsForm.append(photoItem);
+                                }
+                                Vector vt = (Vector)finalVideoThumbs.elementAt(i); Vector vu = (Vector)videoTargetLists.elementAt(i);
+                                for (int j = 0; j < vt.size() && j < vu.size(); j++) {
+                                    Image im = (Image)vt.elementAt(j); feedVideoThumbImages.addElement(im); feedVideoTargetUrls.addElement((String)vu.elementAt(j));
+                                    newsForm.append(new StringItem(null, "▶ ВИДЕО"));
+                                    ImageItem vi = new ImageItem(null, im, ImageItem.LAYOUT_CENTER, "Обложка видео"); vi.setDefaultCommand(videoAttachmentOpenCommand); vi.setItemCommandListener(VK4MENext.this); newsForm.append(vi);
                                 }
                                 newsForm.append(new StringItem(null, " "));
                             }
@@ -2375,6 +2421,24 @@ public class VK4MENext extends MIDlet
         for (int i = 0; i < copies.size() && urls.size() < 2; i++) {
             collectFeedPhotoUrls(VKJson.asObject(copies.elementAt(i)), urls, depth + 1);
         }
+    }
+
+    private void collectFeedVideoData(Hashtable post, Vector thumbs, Vector targets, int depth) {
+        if (post == null || depth > 2 || thumbs.size() > 0) return;
+        Vector at = VKJson.getArray(post, "attachments");
+        for (int i = 0; i < at.size() && thumbs.size() == 0; i++) {
+            Hashtable a = VKJson.asObject(at.elementAt(i));
+            if (!"video".equals(VKJson.getString(a, "type"))) continue;
+            Hashtable v = VKJson.getObject(a, "video");
+            Vector sizes = VKJson.getArray(v, "image"); if (sizes.size() == 0) sizes = VKJson.getArray(v, "first_frame");
+            String thumb = feedPhotoUrl(sizes); if (thumb.length() == 0) continue;
+            String target = chooseNokiaVideoStream(VKJson.getObject(v, "files"));
+            if (target.length() == 0) target = VKJson.getString(v, "player");
+            if (target.length() == 0) { String owner = VKJson.getString(v, "owner_id"); String id = VKJson.getString(v, "id"); if (owner.length() > 0 && id.length() > 0) target = "https://vk.com/video" + owner + "_" + id; }
+            thumbs.addElement(thumb); targets.addElement(target);
+        }
+        Vector copies = VKJson.getArray(post, "copy_history");
+        for (int i = 0; i < copies.size() && thumbs.size() == 0; i++) collectFeedVideoData(VKJson.asObject(copies.elementAt(i)), thumbs, targets, depth + 1);
     }
 
     private String feedPhotoUrl(Vector sizes) {
