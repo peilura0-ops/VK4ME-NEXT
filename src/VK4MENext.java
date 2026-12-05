@@ -168,7 +168,11 @@ public class VK4MENext extends MIDlet implements CommandListener {
                     display.callSerially(new Runnable() { public void run() { showText(result); }});
                 } catch (Exception e) {
                     final String error = e.toString();
-                    display.callSerially(new Runnable() { public void run() { showText("Ошибка:\n" + error); }});
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            showText("Ошибка: " + error);
+                        }
+                    });
                 } finally {
                     try { if (in != null) in.close(); } catch (Exception ignored) {}
                     try { if (con != null) con.close(); } catch (Exception ignored) {}
@@ -360,3 +364,11 @@ public class VK4MENext extends MIDlet implements CommandListener {
         }
     }
 
+    public void pauseApp() {
+        // Keep audio playback alive when the MIDlet is temporarily paused.
+    }
+
+    public void destroyApp(boolean unconditional) {
+        if (audio != null) audio.stop();
+    }
+}
