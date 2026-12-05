@@ -82,6 +82,7 @@ public class VK4MENext extends MIDlet
     private List conversationList;
     private Vector conversationPeerIds = new Vector();
     private String currentDialogPeer = "";
+    private String currentGroupId = "";
     private Vector photoUrls = new Vector();
     private Vector photoLabels = new Vector();
     private Command photoOpenCommand;
@@ -542,7 +543,8 @@ public class VK4MENext extends MIDlet
             int selected = groupList.getSelectedIndex();
             if (selected >= 0 && selected < groupIds.size()) {
                 String groupId = (String)groupIds.elementAt(selected);
-                request("wall.get?owner_id=-" + encode(groupId) + "&count=20&filter=all");
+                currentGroupId = groupId;
+                request("wall.get?owner_id=-" + encode(groupId) + "&count=10&filter=all");
             }
             return;
         }
@@ -843,32 +845,89 @@ public class VK4MENext extends MIDlet
         } catch (Exception e) { showText("Ошибка списка сообществ: " + e.toString()); }
     }
 
-    private String formatGroupWall(String json) {
+    private void showGroupWall(final String json) {
         try {
             Hashtable root = VKJson.asObject(VKJson.parse(json));
             Hashtable error = VKJson.getObject(root, "error");
-            if (error.size() > 0) return VKFormatter.format("wall.get", json);
+            if (error.size() > 0) {
+                showText(VKFormatter.format(currentMethod, json));
+                return;
+            }
             Hashtable response = VKJson.getObject(root, "response");
-            Vector items = VKJson.getArray(response, "items");
-            StringBuffer out = new StringBuffer();
-            out.append("СТЕНА СООБЩЕСТВА\n\n");
-            for (int i = 0; i < items.size(); i++) {
-                Hashtable post = VKJson.asObject(items.elementAt(i));
-                String text = VKJson.getString(post, "text");
+            Vector posts = VKJson.getArray(response, "items");
+            final Vector bodies = new Vector();
+            final Vector photoUrls = new Vector();
+            int limit = posts.size();
+            if (limit > 10) limit = 10;
+            for (int i = 0; i < limit; i++) {
+                Hashtable post = VKJson.asObject(posts.elementAt(i));
+                StringBuffer body = new StringBuffer();
                 String date = VKJson.getString(post, "date");
+                if (date.length() > 0) body.append(date).append("\n");
+                String text = VKJson.getString(post, "text");
+                body.append(text.length() == 0 ? "[Публикация с вложениями]" : text);
                 Hashtable likes = VKJson.getObject(post, "likes");
                 Hashtable comments = VKJson.getObject(post, "comments");
-                out.append("Запись ").append(i + 1);
-                if (date.length() > 0) out.append(" · ").append(date);
-                out.append("\n");
-                out.append(text.length() == 0 ? "[публикация с вложениями]" : text);
-                out.append("\n♥ ").append(VKJson.getString(likes, "count"));
-                out.append("   Комментарии: ").append(VKJson.getString(comments, "count"));
-                out.append("\n--------------------------------\n");
+                Hashtable reposts = VKJson.getObject(post, "reposts");
+                body.append("\n\n♥ ").append(VKJson.getString(likes, "count"));
+                body.append("   Комментарии: ").append(VKJson.getString(comments, "count"));
+                body.append("   Репосты: ").append(VKJson.getString(reposts, "count"));
+                bodies.addElement(body.toString());
+                Vector urls = new Vector();
+                collectFeedPhotoUrls(post, urls, 0);
+                photoUrls.addElement(urls);
             }
-            if (items.size() == 0) out.append("Записей нет.");
-            return limitFeedText(out.toString(), 11500);
-        } catch (Exception e) { return "Ошибка чтения стены: " + e.toString(); }
+            showText("Загружаю публикации сообщества...");
+            Thread worker = new Thread(new Runnable() {
+                public void run() {
+                    try {
+                        final Vector loadedImages = new Vector();
+                        for (int i = 0; i < photoUrls.size(); i++) {
+                            Vector urls = (Vector)photoUrls.elementAt(i);
+                            Vector images = new Vector();
+                            for (int j = 0; j < urls.size(); j++) {
+                                Image image = downloadFeedImage((String)urls.elementAt(j));
+                                if (image != null) images.addElement(image);
+                            }
+                            loadedImages.addElement(images);
+                        }
+                        display.callSerially(new Runnable() {
+                            public void run() {
+                                Form feed = new Form("Сообщество VK");
+                                appendVKHeader(feed, "Публикации сообщества");
+                                feedPhotoImages.removeAllElements();
+                                for (int i = 0; i < bodies.size(); i++) {
+                                    feed.append(new VKCardItem((String)bodies.elementAt(i)));
+                                    Vector images = (Vector)loadedImages.elementAt(i);
+                                    for (int j = 0; j < images.size(); j++) {
+                                        Image image = (Image)images.elementAt(j);
+                                        feedPhotoImages.addElement(image);
+                                        ImageItem item = new ImageItem(null, image, ImageItem.LAYOUT_CENTER, "Фото недоступно");
+                                        item.setDefaultCommand(photoOpenCommand);
+                                        item.setItemCommandListener(VK4MENext.this);
+                                        feed.append(item);
+                                    }
+                                    feed.append(new StringItem(null, " "));
+                                }
+                                if (bodies.size() == 0) feed.append("В сообществе пока нет публикаций.");
+                                feed.addCommand(new Command("Назад", Command.BACK, 1));
+                                feed.addCommand(refreshCommand);
+                                feed.setCommandListener(VK4MENext.this);
+                                display.setCurrent(feed);
+                            }
+                        });
+                    } catch (Exception e) {
+                        final String error = e.toString();
+                        display.callSerially(new Runnable() {
+                            public void run() { showText("Ошибка загрузки публикаций сообщества: " + error); }
+                        });
+                    }
+                }
+            });
+            worker.start();
+        } catch (Exception e) {
+            showText("Ошибка чтения сообщества: " + e.toString());
+        }
     }
 
 
@@ -2282,7 +2341,7 @@ public class VK4MENext extends MIDlet
                             } else if (method.indexOf("wall.get?owner_id=") == 0 && method.indexOf("owner_id=-") < 0) {
                                 showProfileWall(result);
                             } else if (method.indexOf("wall.get?owner_id=-") == 0) {
-                                showText(formatGroupWall(result));
+                                showGroupWall(result);
                             } else {
                                 showText(VKFormatter.format(method, result));
                             }
