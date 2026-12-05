@@ -24,6 +24,13 @@ public class VK4MENext extends MIDlet
     private Command profileWallCommand;
     private Command profileMessageCommand;
     private Command profileFriendsCommand;
+    private Command profileAlbumsCommand;
+    private Command openAlbumCommand;
+    private Command postLikeCommand;
+    private Command addFriendCommand;
+    private List albumList;
+    private Vector albumIds = new Vector();
+    private String currentAlbumOwnerId = "";
     private Command postCommentsCommand;
     private Form profileWallForm;
     private Vector wallPostItems = new Vector();
@@ -148,6 +155,10 @@ public class VK4MENext extends MIDlet
         profileWallCommand = new Command("Стена", Command.SCREEN, 2);
         profileMessageCommand = new Command("Написать", Command.SCREEN, 2);
         profileFriendsCommand = new Command("Друзья", Command.SCREEN, 2);
+        profileAlbumsCommand = new Command("Альбомы", Command.SCREEN, 2);
+        openAlbumCommand = new Command("Открыть альбом", Command.OK, 1);
+        postLikeCommand = new Command("Поставить лайк", Command.SCREEN, 2);
+        addFriendCommand = new Command("Добавить в друзья", Command.SCREEN, 2);
         postCommentsCommand = new Command("Комментарии", Command.OK, 1);
         photoNextCommand = new Command("Следующее", Command.SCREEN, 2);
         photoPreviousCommand = new Command("Предыдущее", Command.SCREEN, 2);
@@ -273,6 +284,15 @@ public class VK4MENext extends MIDlet
     }
 
     public void commandAction(Command command, Item item) {
+        if (command == postLikeCommand && item instanceof StringItem) {
+            int index = wallPostItems.indexOf(item);
+            if (index >= 0 && index < wallPostIds.size() && index < wallPostOwnerIds.size()) {
+                request("likes.add?type=post&owner_id=" +
+                    encode((String)wallPostOwnerIds.elementAt(index)) +
+                    "&item_id=" + encode((String)wallPostIds.elementAt(index)));
+            }
+            return;
+        }
         if (command == postCommentsCommand && item instanceof StringItem) {
             int index = wallPostItems.indexOf(item);
             if (index >= 0 && index < wallPostIds.size()) {
@@ -512,10 +532,30 @@ public class VK4MENext extends MIDlet
             openAvatar(currentAvatarUrl);
             return;
         }
+        if (s == profileForm && c == profileAlbumsCommand) {
+            currentAlbumOwnerId = currentProfileId;
+            request("photos.getAlbums?owner_id=" + encode(currentProfileId) + "&need_covers=1&photo_sizes=1&count=50");
+            return;
+        }
+        if (s == profileForm && c == addFriendCommand) {
+            request("friends.add?user_id=" + encode(currentProfileId));
+            return;
+        }
         if (s == profileForm && c == profilePhotosCommand) {
             pageOffset = 0;
             pagedMethod = "photos.get?owner_id=" + encode(currentProfileId) + "&album_id=profile&count=20&photo_sizes=1";
             requestPhotos();
+            return;
+        }
+        if (s == albumList && c == openAlbumCommand) {
+            int selected = albumList.getSelectedIndex();
+            if (selected >= 0 && selected < albumIds.size()) {
+                pageOffset = 0;
+                pagedMethod = "photos.get?owner_id=" + encode(currentAlbumOwnerId) +
+                    "&album_id=" + encode((String)albumIds.elementAt(selected)) +
+                    "&count=20&photo_sizes=1";
+                requestPhotos();
+            }
             return;
         }
         if (s == profileForm && c == profileWallCommand) {
@@ -609,6 +649,10 @@ public class VK4MENext extends MIDlet
             if (selected >= 0 && selected < userIds.size()) {
                 request("users.get?user_ids=" + encode((String)userIds.elementAt(selected)) + "&fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
             }
+            return;
+        }
+        if (s == albumList && (c.getCommandType() == Command.BACK || "Назад".equals(c.getLabel()))) {
+            display.setCurrent(profileForm);
             return;
         }
         if (s == photoList && c == photoOpenCommand) {
@@ -947,6 +991,8 @@ public class VK4MENext extends MIDlet
                             profileForm.addCommand(profilePhotosCommand);
                             profileForm.addCommand(profileWallCommand);
                             profileForm.addCommand(profileFriendsCommand);
+        profileForm.addCommand(profileAlbumsCommand);
+        profileForm.addCommand(addFriendCommand);
                             if (!"0".equals(canMessage)) profileForm.addCommand(profileMessageCommand);
                             profileForm.addCommand(new Command("Назад", Command.BACK, 3));
                             profileForm.setCommandListener(VK4MENext.this);
@@ -1049,6 +1095,7 @@ public class VK4MENext extends MIDlet
                             for (int i = 0; i < postTexts.size(); i++) {
                                 StringItem postItem = new StringItem(null, (String)postTexts.elementAt(i));
                                 postItem.setDefaultCommand(postCommentsCommand);
+                                postItem.addCommand(postLikeCommand);
                                 postItem.setItemCommandListener(VK4MENext.this);
                                 wallPostItems.addElement(postItem);
                                 wallPostIds.addElement(postIds.elementAt(i));
@@ -1260,6 +1307,42 @@ public class VK4MENext extends MIDlet
         searchForm.addCommand(new Command("Назад", Command.BACK, 2));
         searchForm.setCommandListener(this);
         display.setCurrent(searchForm);
+    }
+
+    private void showAlbumList(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) {
+                showText(VKFormatter.format("photos.getAlbums", json));
+                return;
+            }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            albumIds.removeAllElements();
+            albumList = new List("Альбомы VK", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable album = VKJson.asObject(items.elementAt(i));
+                String id = VKJson.getString(album, "id");
+                if (id.length() == 0) continue;
+                String title = VKJson.getString(album, "title");
+                if (title.length() == 0) title = "Альбом " + id;
+                String size = VKJson.getString(album, "size");
+                if (size.length() > 0) title += " (" + size + ")";
+                albumIds.addElement(id);
+                albumList.append(title, null);
+            }
+            if (albumIds.size() == 0) {
+                showText("Альбомы не найдены или доступ закрыт.\\n" + VKFormatter.format("photos.getAlbums", json));
+                return;
+            }
+            albumList.setSelectCommand(openAlbumCommand);
+            albumList.addCommand(new Command("Назад", Command.BACK, 2));
+            albumList.setCommandListener(this);
+            display.setCurrent(albumList);
+        } catch (Exception e) {
+            showText("Ошибка списка альбомов: " + e.toString());
+        }
     }
 
     private void requestPhotos() {
@@ -1987,7 +2070,13 @@ public class VK4MENext extends MIDlet
 
                     display.callSerially(new Runnable() {
                         public void run() {
-                            if (method.indexOf("users.get") == 0) {
+                            if (method.indexOf("photos.getAlbums") == 0) {
+                                showAlbumList(result);
+                            } else if (method.indexOf("likes.add") == 0) {
+                                showActionResult(result, "Лайк поставлен.");
+                            } else if (method.indexOf("friends.add") == 0) {
+                                showActionResult(result, "Заявка в друзья отправлена.");
+                            } else if (method.indexOf("users.get") == 0) {
                                 showProfile(result);
                             } else if (method.indexOf("users.search") == 0) {
                                 showUserSearchResults(result);
@@ -2031,6 +2120,20 @@ public class VK4MENext extends MIDlet
         });
 
         worker.start();
+    }
+
+    private void showActionResult(String json, String successMessage) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) {
+                showText(VKFormatter.format(currentMethod, json));
+            } else {
+                showText(successMessage);
+            }
+        } catch (Exception e) {
+            showText("Ответ VK получен, но не удалось его разобрать: " + e.toString());
+        }
     }
 
     private void showText(String text) {
