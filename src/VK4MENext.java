@@ -56,7 +56,7 @@ public class VK4MENext extends MIDlet
     }
 
     private void showLogin() {
-        loginForm = new Form("VK4ME NEXT 2.0");
+        loginForm = new Form("VK4ME NEXT 0.3");
 
         loginForm.append(
             "VK4ME NEXT 2.0\n\n" +
@@ -200,7 +200,7 @@ public class VK4MENext extends MIDlet
 
                     display.callSerially(new Runnable() {
                         public void run() {
-                            showText(result);
+                            showText(VKFormatter.format(method, result));
                         }
                     });
 
