@@ -1365,41 +1365,6 @@ public class VK4MENext extends MIDlet
         }
     }
 
-    private void playSelectedMusicTrack() {
-        if (musicList == null) return;
-        final int index = musicList.getSelectedIndex();
-        if (index < 0 || index >= musicTrackLabels.size()) return;
-        final String label = (String)musicTrackLabels.elementAt(index);
-        String url = (String)musicTrackUrls.elementAt(index);
-        if (url.length() > 0) {
-            showMusicForm();
-            musicUrlField.setString(url);
-            musicStatus.setText(label);
-            playMusicStream(url);
-            return;
-        }
-        final String ref = (String)musicTrackRefs.elementAt(index);
-        showText("Проверяю доступность аудиопотока: " + label);
-        Thread worker = new Thread(new Runnable() {
-            public void run() {
-                final String resolved = resolveFeedAudioUrl(ref);
-                display.callSerially(new Runnable() {
-                    public void run() {
-                        if (resolved.length() > 0) {
-                            showMusicForm();
-                            musicUrlField.setString(resolved);
-                            musicStatus.setText(label);
-                            playMusicStream(resolved);
-                        } else {
-                            showText("VK не предоставил прямой аудиопоток для этой записи.\n\nТрек оставлен в списке, но воспроизведение недоступно для текущего токена или этой записи.");
-                        }
-                    }
-                });
-            }
-        });
-        worker.start();
-    }
-
     private void showMusicForm() {
         if (musicForm == null) {
             musicForm = new Form("VK4ME — Музыка");
