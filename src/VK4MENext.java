@@ -605,8 +605,8 @@ public class VK4MENext extends MIDlet
                 showText("Запись слишком короткая или пустая.");
                 return;
             }
-            if (!isOgg(data)) {
-                showText("Телефон записал звук не в OGG. VK voice требует OGG Opus; автоматического конвертера в этой версии нет. Запись не отправлена.");
+            if (!isOggOpus(data)) {
+                showText("Запись не содержит OGG Opus (OpusHead). Телефон мог выдать AMR или другой формат. Файл не отправлен.");
                 return;
             }
             String peer = voicePeerField.getString().trim();
@@ -628,9 +628,24 @@ public class VK4MENext extends MIDlet
         recordedVoice = null;
     }
 
-    private boolean isOgg(byte[] data) {
-        return data != null && data.length >= 4 &&
-            data[0] == 'O' && data[1] == 'g' && data[2] == 'g' && data[3] == 'S';
+    private boolean isOggOpus(byte[] data) {
+        if (data == null || data.length < 36 ||
+            data[0] != 'O' || data[1] != 'g' ||
+            data[2] != 'g' || data[3] != 'S') return false;
+        byte[] marker = new byte[] {
+            'O','p','u','s','H','e','a','d'
+        };
+        for (int i = 4; i <= data.length - marker.length; i++) {
+            boolean match = true;
+            for (int j = 0; j < marker.length; j++) {
+                if (data[i + j] != marker[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
     }
 
     private String readHttpText(String url, String method, byte[] body,
@@ -693,7 +708,7 @@ public class VK4MENext extends MIDlet
         if (audioBytes == null || audioBytes.length == 0 || audioBytes.length > 300000) {
             throw new IOException("Недопустимый размер голосового файла.");
         }
-        if (!isOgg(audioBytes)) throw new IOException("Файл не является OGG-контейнером.");
+        if (!isOggOpus(audioBytes)) throw new IOException("Файл не является OGG-контейнером.");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         String head = "--" + boundary + "\r\n" +
             "Content-Disposition: form-data; name=\\"file\\"; filename=\\"voice.ogg\\"\r\n" +
@@ -709,7 +724,7 @@ public class VK4MENext extends MIDlet
             public void run() {
                 try {
                     byte[] data = readVoiceFile(filePath);
-                    if (!isOgg(data)) throw new IOException("Нужен файл OGG Opus.");
+                    if (!isOgg(data)) throw new IOException("Нужен именно OGG Opus: в файле должен присутствовать OpusHead.");
                     sendVoiceBytesNow(peer, data);
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
@@ -1100,5 +1115,6 @@ public class VK4MENext extends MIDlet
     }
 
     public void destroyApp(boolean unconditional) {
+        releaseVoiceRecorder();
     }
 }
