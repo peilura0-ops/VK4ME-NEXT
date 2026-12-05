@@ -711,7 +711,7 @@ public class VK4MENext extends MIDlet
         if (!isOggOpus(audioBytes)) throw new IOException("Файл не является OGG-контейнером.");
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         String head = "--" + boundary + "\r\n" +
-            "Content-Disposition: form-data; name=\\"file\\"; filename=\\"voice.ogg\\"\r\n" +
+            "Content-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\n" +
             "Content-Type: audio/ogg\r\n\r\n";
         body.write(head.getBytes("UTF-8"));
         body.write(audioBytes);
@@ -724,7 +724,7 @@ public class VK4MENext extends MIDlet
             public void run() {
                 try {
                     byte[] data = readVoiceFile(filePath);
-                    if (!isOgg(data)) throw new IOException("Нужен именно OGG Opus: в файле должен присутствовать OpusHead.");
+                    if (!isOggOpus(data)) throw new IOException("Нужен именно OGG Opus: в файле должен присутствовать OpusHead.");
                     sendVoiceBytesNow(peer, data);
                 } catch (final Exception e) {
                     display.callSerially(new Runnable() {
