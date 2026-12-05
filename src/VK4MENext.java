@@ -10,7 +10,7 @@ import java.util.Hashtable;
 import java.util.Vector;
 
 public class VK4MENext extends MIDlet
-        implements CommandListener, ItemCommandListener {
+        implements CommandListener, ItemCommandListener, ItemStateListener {
 
     private Display display;
     private List menu;
@@ -142,6 +142,16 @@ public class VK4MENext extends MIDlet
     private Command musicStopCommand;
     private boolean musicPaused = false;
     private long musicResumePosition = -1;
+    private Gauge musicProgressGauge;
+    private StringItem musicTimeLabel;
+    private StringItem musicTrackName;
+    private Command musicPreviousCommand;
+    private Command musicNextCommand;
+    private int musicCurrentIndex = -1;
+    private long musicDurationMicros = -1;
+    private boolean musicProgressRunning = false;
+    private boolean musicAdvancePending = false;
+    private Thread musicProgressThread;
     private List musicList;
     private Vector musicTrackLabels = new Vector();
     private Vector musicTrackUrls = new Vector();
@@ -517,8 +527,7 @@ public class VK4MENext extends MIDlet
             int index = feedVideoThumbImages.indexOf(selected);
             if (index >= 0 && index < feedVideoTargetUrls.size()) {
                 String target = (String)feedVideoTargetUrls.elementAt(index);
-                if (target.length() > 0 && target.indexOf(".mp4") >= 0) playVideoStream(target);
-                else if (target.length() > 0) { try { platformRequest(target); } catch (Exception e) { showText("Не удалось открыть видео: " + e.toString()); } }
+                if (target.length() > 0) openVideoInCorePlayer(target);
                 else showText("Ссылка на просмотр видео недоступна.");
             }
             return;
@@ -777,6 +786,8 @@ public class VK4MENext extends MIDlet
             if (c.getCommandType() == Command.BACK) { showMenu(); return; }
         }
         if (s == musicForm) {
+            if (c == musicPreviousCommand) { playPreviousMusicTrack(); return; }
+            if (c == musicNextCommand) { playNextMusicTrack(); return; }
             if (c == musicPlayCommand) {
                 String url = musicUrlField.getString().trim();
                 if (url.length() == 0 || !(url.startsWith("http://") || url.startsWith("https://"))) musicStatus.setText("Укажи прямую HTTP/HTTPS-ссылку на аудиофайл.");
@@ -808,8 +819,8 @@ public class VK4MENext extends MIDlet
                 return;
             }
             if (c == musicStopCommand || c.getCommandType() == Command.BACK) {
-                closeMusicPlayer();
-                if (c == musicStopCommand) musicStatus.setText("Остановлено"); else showMenu();
+                if (c == musicStopCommand) { closeMusicPlayer(); musicStatus.setText("Остановлено"); updateMusicProgress(0, musicDurationMicros); }
+                else showMenu();
                 return;
             }
         }
@@ -818,7 +829,7 @@ public class VK4MENext extends MIDlet
             if (selected >= 0 && selected < videoStreamUrls.size()) {
                 currentVideoWebUrl = (String)videoWebUrls.elementAt(selected);
                 String stream = (String)videoStreamUrls.elementAt(selected);
-                if (stream.length() > 0) playVideoStream(stream);
+                if (stream.length() > 0) openVideoInCorePlayer(stream);
                 else showVideoWebFallback(selected);
             }
             return;
@@ -1354,33 +1365,179 @@ public class VK4MENext extends MIDlet
         }
     }
 
+    private void showMusicForm() {
+        if (musicForm == null) {
+            musicForm = new Form("VK4ME — Музыка");
+            appendVKHeader(musicForm, "Музыкальный плеер");
+            musicTrackName = new StringItem("Сейчас играет", "Трек не выбран");
+            musicForm.append(musicTrackName);
+            musicTimeLabel = new StringItem("Время", "00:00 / --:--");
+            musicForm.append(musicTimeLabel);
+            musicProgressGauge = new Gauge("Дорожка", true, 1000, 0);
+            musicForm.append(musicProgressGauge);
+            musicStatus = new StringItem("Статус", "Ожидание");
+            musicForm.append(musicStatus);
+            musicUrlField = new TextField("Прямая ссылка (если нужна):", "", 1000, TextField.URL);
+            musicForm.append(musicUrlField);
+            musicPlayCommand = new Command("Воспроизвести", Command.OK, 1);
+            musicPreviousCommand = new Command("Предыдущий", Command.SCREEN, 2);
+            musicPauseCommand = new Command("Пауза / продолжить", Command.SCREEN, 3);
+            musicNextCommand = new Command("Следующий", Command.SCREEN, 4);
+            musicStopCommand = new Command("Стоп", Command.STOP, 5);
+            musicForm.addCommand(musicPlayCommand);
+            musicForm.addCommand(musicPreviousCommand);
+            musicForm.addCommand(musicPauseCommand);
+            musicForm.addCommand(musicNextCommand);
+            musicForm.addCommand(musicStopCommand);
+            musicForm.addCommand(new Command("Назад", Command.BACK, 6));
+            musicForm.setCommandListener(this);
+            musicForm.setItemStateListener(this);
+        }
+        display.setCurrent(musicForm);
+    }
+
+    private void playMusicStream(final String url) {
+        if (url == null || url.length() == 0) return;
+        stopMusicProgressUpdater();
+        try { if (musicPlayer != null) { musicPlayer.stop(); musicPlayer.close(); } } catch (Exception ignored) { }
+        musicPlayer = null;
+        musicPaused = false;
+        musicResumePosition = -1;
+        musicDurationMicros = -1;
+        musicAdvancePending = false;
+        if (musicStatus != null) musicStatus.setText("Подключение к аудио...");
+        if (musicProgressGauge != null) musicProgressGauge.setValue(0);
+        if (musicTimeLabel != null) musicTimeLabel.setText("00:00 / --:--");
+        Thread worker = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final Player player = Manager.createPlayer(url);
+                    player.realize();
+                    player.prefetch();
+                    long duration = player.getDuration();
+                    player.start();
+                    musicPlayer = player;
+                    musicDurationMicros = duration > 0 ? duration : -1;
+                    musicPaused = false;
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            if (musicStatus != null) musicStatus.setText("Воспроизводится");
+                            if (musicForm != null) display.setCurrent(musicForm);
+                            startMusicProgressUpdater();
+                        }
+                    });
+                } catch (final Exception e) {
+                    display.callSerially(new Runnable() {
+                        public void run() {
+                            if (musicStatus != null) musicStatus.setText("Ошибка: " + e.toString());
+                        }
+                    });
+                }
+            }
+        });
+        worker.start();
+    }
+
+    private void startMusicProgressUpdater() {
+        stopMusicProgressUpdater();
+        musicProgressRunning = true;
+        musicProgressThread = new Thread(new Runnable() {
+            public void run() {
+                while (musicProgressRunning) {
+                    final Player active = musicPlayer;
+                    if (active != null && !musicPaused) {
+                        try {
+                            final long position = active.getMediaTime();
+                            final long duration = active.getDuration();
+                            if (duration > 0) musicDurationMicros = duration;
+                            display.callSerially(new Runnable() {
+                                public void run() { updateMusicProgress(position, musicDurationMicros); }
+                            });
+                            if (duration > 0 && position >= duration - 700000L && musicCurrentIndex >= 0 && !musicAdvancePending) {
+                                musicAdvancePending = true;
+                                display.callSerially(new Runnable() {
+                                    public void run() { playNextMusicTrack(); }
+                                });
+                            }
+                        } catch (Exception ignored) { }
+                    }
+                    try { Thread.sleep(1000L); } catch (InterruptedException ignored) { }
+                }
+            }
+        });
+        musicProgressThread.start();
+    }
+
+    private void stopMusicProgressUpdater() {
+        musicProgressRunning = false;
+        musicProgressThread = null;
+    }
+
+    private void updateMusicProgress(long position, long duration) {
+        if (position < 0) position = 0;
+        if (duration > 0) {
+            int value = (int)((position * 1000L) / duration);
+            if (value < 0) value = 0;
+            if (value > 1000) value = 1000;
+            if (musicProgressGauge != null) musicProgressGauge.setValue(value);
+            if (musicTimeLabel != null) musicTimeLabel.setText(formatMusicTime(position) + " / " + formatMusicTime(duration));
+        } else {
+            if (musicProgressGauge != null) musicProgressGauge.setValue(0);
+            if (musicTimeLabel != null) musicTimeLabel.setText(formatMusicTime(position) + " / --:--");
+        }
+    }
+
+    private String formatMusicTime(long micros) {
+        if (micros < 0) micros = 0;
+        long seconds = micros / 1000000L;
+        long minutes = seconds / 60L;
+        seconds = seconds % 60L;
+        String sec = seconds < 10 ? "0" + seconds : String.valueOf(seconds);
+        return minutes + ":" + sec;
+    }
+
+    public void itemStateChanged(Item item) {
+        if (item == musicProgressGauge && musicPlayer != null && musicDurationMicros > 0) {
+            try {
+                long target = (musicDurationMicros * (long)musicProgressGauge.getValue()) / 1000L;
+                musicPlayer.setMediaTime(target);
+                musicResumePosition = target;
+                if (musicTimeLabel != null) musicTimeLabel.setText(formatMusicTime(target) + " / " + formatMusicTime(musicDurationMicros));
+            } catch (Exception e) {
+                if (musicStatus != null) musicStatus.setText("Перемотка недоступна для этого потока.");
+            }
+        }
+    }
+
     private void playSelectedMusicTrack() {
         if (musicList == null) return;
-        final int index = musicList.getSelectedIndex();
+        playMusicTrackAt(musicList.getSelectedIndex());
+    }
+
+    private void playMusicTrackAt(final int index) {
         if (index < 0 || index >= musicTrackLabels.size()) return;
+        musicCurrentIndex = index;
         final String label = (String)musicTrackLabels.elementAt(index);
         String url = (String)musicTrackUrls.elementAt(index);
+        showMusicForm();
+        if (musicTrackName != null) musicTrackName.setText(label);
+        if (musicStatus != null) musicStatus.setText("Подготовка трека...");
         if (url.length() > 0) {
-            showMusicForm();
             musicUrlField.setString(url);
-            musicStatus.setText(label);
             playMusicStream(url);
             return;
         }
         final String ref = (String)musicTrackRefs.elementAt(index);
-        showText("Проверяю доступность аудиопотока: " + label);
         Thread worker = new Thread(new Runnable() {
             public void run() {
                 final String resolved = resolveFeedAudioUrl(ref);
                 display.callSerially(new Runnable() {
                     public void run() {
                         if (resolved.length() > 0) {
-                            showMusicForm();
                             musicUrlField.setString(resolved);
-                            musicStatus.setText(label);
                             playMusicStream(resolved);
                         } else {
-                            showText("VK не предоставил прямой аудиопоток для этой записи.\n\nТрек оставлен в списке, но воспроизведение недоступно для текущего токена или этой записи.");
+                            if (musicStatus != null) musicStatus.setText("VK не предоставил прямой аудиопоток для этой записи.");
                         }
                     }
                 });
@@ -1389,40 +1546,27 @@ public class VK4MENext extends MIDlet
         worker.start();
     }
 
-    private void showMusicForm() {
-        musicForm = new Form("Музыка VK4ME");
-        appendVKHeader(musicForm, "Музыкальный плеер");
-        musicForm.append(new StringItem(null, "Встроенное воспроизведение прямых HTTP/HTTPS-ссылок на аудиофайлы. Вставь прямую ссылку и нажми «Воспроизвести»."));
-        musicUrlField = new TextField("Адрес аудио:", "", 1000, TextField.URL);
-        musicForm.append(musicUrlField);
-        musicStatus = new StringItem("Статус:", "Ожидание");
-        musicForm.append(musicStatus);
-        musicPlayCommand = new Command("Воспроизвести", Command.OK, 1);
-        musicPauseCommand = new Command("Пауза / продолжить", Command.SCREEN, 2);
-        musicStopCommand = new Command("Стоп", Command.STOP, 3);
-        musicForm.addCommand(musicPlayCommand); musicForm.addCommand(musicPauseCommand); musicForm.addCommand(musicStopCommand);
-        musicForm.addCommand(new Command("Назад", Command.BACK, 4));
-        musicForm.setCommandListener(this); display.setCurrent(musicForm);
+    private void playNextMusicTrack() {
+        if (musicCurrentIndex >= 0 && musicCurrentIndex + 1 < musicTrackLabels.size()) playMusicTrackAt(musicCurrentIndex + 1);
+        else {
+            musicAdvancePending = false;
+            if (musicStatus != null) musicStatus.setText("Конец списка");
+        }
     }
-    private void playMusicStream(final String url) {
-        closeMusicPlayer(); musicStatus.setText("Подключение к аудио...");
-        Thread worker = new Thread(new Runnable() {
-            public void run() {
-                try {
-                    final Player player = Manager.createPlayer(url);
-                    player.realize(); player.prefetch(); player.start();
-                    musicPlayer = player; musicPaused = false;
-                    display.callSerially(new Runnable() { public void run() { musicStatus.setText("Воспроизводится"); if (musicForm != null) display.setCurrent(musicForm); }});
-                } catch (final Exception e) {
-                    display.callSerially(new Runnable() { public void run() { musicStatus.setText("Ошибка воспроизведения: " + e.toString()); }});
-                }
-            }
-        });
-        worker.start();
+
+    private void playPreviousMusicTrack() {
+        if (musicCurrentIndex > 0) playMusicTrackAt(musicCurrentIndex - 1);
+        else if (musicCurrentIndex == 0) playMusicTrackAt(0);
     }
+
     private void closeMusicPlayer() {
+        stopMusicProgressUpdater();
         try { if (musicPlayer != null) { musicPlayer.stop(); musicPlayer.close(); } } catch (Exception ignored) { }
-        musicPlayer = null; musicPaused = false; musicResumePosition = -1;
+        musicPlayer = null;
+        musicPaused = false;
+        musicResumePosition = -1;
+        musicDurationMicros = -1;
+        musicAdvancePending = false;
     }
 
     private void openVideoInCorePlayer(String streamUrl) {
@@ -3809,9 +3953,12 @@ public class VK4MENext extends MIDlet
     }
 
     public void pauseApp() {
+        // Keep the MMAPI music player alive when the MIDlet is backgrounded.
+        // Do not stop or close music here; Symbian decides whether background audio is permitted.
     }
 
     public void destroyApp(boolean unconditional) {
+        closeMusicPlayer();
         releaseVoiceRecorder();
     }
 }
