@@ -40,6 +40,11 @@ public class VK4MENext extends MIDlet
     private Vector friendIds = new Vector();
     private Vector userIds = new Vector();
     private Command openUserCommand;
+    private Command openConversationCommand;
+    private Command replyCommand;
+    private List conversationList;
+    private Vector conversationPeerIds = new Vector();
+    private String currentDialogPeer = "";
     private Vector photoUrls = new Vector();
     private Vector photoLabels = new Vector();
     private Command photoOpenCommand;
@@ -107,6 +112,8 @@ public class VK4MENext extends MIDlet
         recordStartCommand = new Command("Начать запись", Command.SCREEN, 2);
         recordStopCommand = new Command("Остановить и отправить", Command.OK, 1);
         openUserCommand = new Command("Профиль", Command.OK, 1);
+        openConversationCommand = new Command("Открыть диалог", Command.OK, 1);
+        replyCommand = new Command("Ответить", Command.SCREEN, 2);
 
         if (token.length() == 0) {
             showLogin();
@@ -188,9 +195,9 @@ public class VK4MENext extends MIDlet
                 newsNextFrom = "";
                 requestNews("newsfeed.get?filters=post&count=10&extended=1");
             } else if (index == 1) {
-                request("messages.getConversations?count=15");
+                request("messages.getConversations?count=30&extended=1");
             } else if (index == 2) {
-                request("messages.getConversations?filter=unread&count=30");
+                request("messages.getConversations?filter=unread&count=30&extended=1");
             } else if (index == 3) {
                 showPeerForm(false);
             } else if (index == 4) {
@@ -229,6 +236,18 @@ public class VK4MENext extends MIDlet
             return;
         }
 
+        if (s == conversationList && c == openConversationCommand) {
+            int selected = conversationList.getSelectedIndex();
+            if (selected >= 0 && selected < conversationPeerIds.size()) {
+                currentDialogPeer = (String)conversationPeerIds.elementAt(selected);
+                request("messages.getHistory?peer_id=" + encode(currentDialogPeer) + "&count=30&extended=1");
+            }
+            return;
+        }
+        if (s == viewer && c == replyCommand) {
+            if (currentDialogPeer.length() > 0) showSendForm(currentDialogPeer);
+            return;
+        }
         if (s == peerForm && c == submitCommand) {
             String peer = peerField.getString().trim();
             if (peer.length() == 0) { showText("Введи ID собеседника."); return; }
@@ -329,6 +348,10 @@ public class VK4MENext extends MIDlet
             request(pagedMethod + "&offset=" + pageOffset);
             return;
         }
+        if (s == conversationList && "Обновить".equals(c.getLabel())) {
+            request("messages.getConversations?count=30&extended=1");
+            return;
+        }
         if (s == newsForm && c == refreshCommand && currentMethod != null) {
             newsNextFrom = "";
             requestNews("newsfeed.get?filters=post&count=10&extended=1");
@@ -345,6 +368,64 @@ public class VK4MENext extends MIDlet
                 showMenu();
             }
         }
+    }
+
+    private void showConversations(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) { showText(VKFormatter.format("messages.getConversations", json)); return; }
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            conversationPeerIds.removeAllElements();
+            conversationList = new List("Сообщения VK", Choice.IMPLICIT);
+            for (int i = 0; i < items.size(); i++) {
+                Hashtable item = VKJson.asObject(items.elementAt(i));
+                Hashtable conversation = VKJson.getObject(item, "conversation");
+                Hashtable peer = VKJson.getObject(conversation, "peer");
+                String peerId = VKJson.getString(peer, "id");
+                if (peerId.length() == 0) continue;
+                Hashtable last = VKJson.getObject(item, "last_message");
+                String title = VKJson.getString(last, "text");
+                if (title.length() == 0) title = "Вложение или пустое сообщение";
+                title = limitFeedText(title.replace('\n', ' '), 48);
+                String unread = VKJson.getString(conversation, "unread_count");
+                if (unread.length() > 0 && !"0".equals(unread)) title = "[" + unread + "] " + title;
+                conversationPeerIds.addElement(peerId);
+                conversationList.append("ID " + peerId + ": " + title, null);
+            }
+            if (conversationPeerIds.size() == 0) { showText("Диалогов нет или VK не вернул список.\n\n" + VKFormatter.format("messages.getConversations", json)); return; }
+            conversationList.setSelectCommand(openConversationCommand);
+            conversationList.addCommand(new Command("Обновить", Command.SCREEN, 2));
+            conversationList.addCommand(new Command("Назад", Command.BACK, 3));
+            conversationList.setCommandListener(this);
+            display.setCurrent(conversationList);
+        } catch (Exception e) { showText("Ошибка списка диалогов: " + e.toString()); }
+    }
+
+    private String formatMessageHistory(String json) {
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            if (error.size() > 0) return VKFormatter.format("messages.getHistory", json);
+            Hashtable response = VKJson.getObject(root, "response");
+            Vector items = VKJson.getArray(response, "items");
+            StringBuffer out = new StringBuffer();
+            out.append("ДИАЛОГ ID ").append(currentDialogPeer).append("\n\n");
+            for (int i = items.size() - 1; i >= 0; i--) {
+                Hashtable msg = VKJson.asObject(items.elementAt(i));
+                String from = VKJson.getString(msg, "from_id");
+                String body = VKJson.getString(msg, "text");
+                String date = VKJson.getString(msg, "date");
+                out.append(from.equals(currentDialogPeer) ? "Собеседник" : "Вы");
+                if (date.length() > 0) out.append(" · ").append(date);
+                out.append("\n");
+                out.append(body.length() == 0 ? "[вложение или пустое сообщение]" : body);
+                out.append("\n--------------------\n");
+            }
+            if (items.size() == 0) out.append("Сообщений пока нет.");
+            return limitFeedText(out.toString(), 11500);
+        } catch (Exception e) { return "Ошибка чтения диалога: " + e.toString(); }
     }
 
     private void showFriendResults(String json) {
@@ -1219,6 +1300,10 @@ public class VK4MENext extends MIDlet
                                 showUserSearchResults(result);
                             } else if (method.indexOf("friends.get") == 0) {
                                 showFriendResults(result);
+                            } else if (method.indexOf("messages.getConversations") == 0) {
+                                showConversations(result);
+                            } else if (method.indexOf("messages.getHistory") == 0) {
+                                showText(formatMessageHistory(result));
                             } else {
                                 showText(VKFormatter.format(method, result));
                             }
@@ -1259,6 +1344,7 @@ public class VK4MENext extends MIDlet
 
         viewer.addCommand(backCommand);
         if (currentMethod != null) viewer.addCommand(refreshCommand);
+        if (currentMethod != null && currentMethod.indexOf("messages.getHistory") == 0 && currentDialogPeer.length() > 0) viewer.addCommand(replyCommand);
         if (currentMethod != null && currentMethod.indexOf("newsfeed.get") == 0 && newsNextFrom.length() > 0) viewer.addCommand(newsNextCommand);
         if (pagedMethod != null && currentMethod != null && (currentMethod.indexOf("friends.get") == 0 || currentMethod.indexOf("photos.get") == 0)) viewer.addCommand(nextPageCommand);
         viewer.setCommandListener(this);
