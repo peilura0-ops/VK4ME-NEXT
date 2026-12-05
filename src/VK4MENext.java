@@ -232,6 +232,11 @@ public class VK4MENext extends MIDlet
             }
             return;
         }
+        if (s == photoList && c == nextPageCommand && pagedMethod != null) {
+            pageOffset += 20;
+            requestPhotos();
+            return;
+        }
         if (s == viewer && c == nextPageCommand && pagedMethod != null) {
             pageOffset += 50;
             request(pagedMethod + "&offset=" + pageOffset);
@@ -320,7 +325,7 @@ public class VK4MENext extends MIDlet
     private void requestPhotos() {
         pageOffset = 0;
         pagedMethod = "photos.get?album_id=profile&count=20&photo_sizes=1";
-        currentMethod = pagedMethod + "&offset=0";
+        currentMethod = pagedMethod + "&offset=" + pageOffset;
         showText("Загружаю список фотографий...");
         final String method = currentMethod;
         Thread worker = new Thread(new Runnable() {
@@ -377,6 +382,7 @@ public class VK4MENext extends MIDlet
             }
             if (photoUrls.size() == 0) { showText("Фотографии не найдены или VK не разрешил доступ.\n\n" + VKFormatter.format(currentMethod, json)); return; }
             photoList.setSelectCommand(photoOpenCommand);
+            photoList.addCommand(nextPageCommand);
             photoList.addCommand(new Command("Назад", Command.BACK, 2));
             photoList.setCommandListener(this);
             display.setCurrent(photoList);
@@ -576,9 +582,6 @@ public class VK4MENext extends MIDlet
                                 showUserSearchResults(result);
                             } else if (method.indexOf("friends.get") == 0) {
                                 showFriendResults(result);
-                            } else if (method.indexOf("messages.getHistory") == 0) {
-                                showHistoryAttachments(result);
-                                showText(VKFormatter.format(method, result));
                             } else {
                                 showText(VKFormatter.format(method, result));
                             }
