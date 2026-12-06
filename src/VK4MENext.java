@@ -46,6 +46,9 @@ public class VK4MENext extends MIDlet
     private Vector wallPostItems = new Vector();
     private Vector wallPostIds = new Vector();
     private Vector wallPostOwnerIds = new Vector();
+    private Vector feedActionItems = new Vector();
+    private Vector feedActionPostIds = new Vector();
+    private Vector feedActionOwnerIds = new Vector();
     private String currentCommentsPostId = "";
     private String currentCommentsOwnerId = "";
 
@@ -497,6 +500,16 @@ public class VK4MENext extends MIDlet
     }
 
     public void commandAction(Command command, Item item) {
+        if ((command == postLikeCommand || command == postCommentsCommand) && item instanceof StringItem) {
+            int feedIndex = feedActionItems.indexOf(item);
+            if (feedIndex >= 0 && feedIndex < feedActionPostIds.size() && feedIndex < feedActionOwnerIds.size()) {
+                String owner = (String)feedActionOwnerIds.elementAt(feedIndex);
+                String post = (String)feedActionPostIds.elementAt(feedIndex);
+                if (command == postLikeCommand) request("likes.add?type=post&owner_id=" + encode(owner) + "&item_id=" + encode(post));
+                else { currentCommentsOwnerId = owner; currentCommentsPostId = post; request("wall.getComments?owner_id=" + encode(owner) + "&post_id=" + encode(post) + "&count=30&extended=1&thread_items_count=10"); }
+                return;
+            }
+        }
         if (command == postLikeCommand && item instanceof StringItem) {
             int index = wallPostItems.indexOf(item);
             if (index >= 0 && index < wallPostIds.size() && index < wallPostOwnerIds.size()) {
@@ -1821,6 +1834,8 @@ public class VK4MENext extends MIDlet
             Hashtable response = VKJson.getObject(root, "response");
             Vector posts = VKJson.getArray(response, "items");
             final Vector bodies = new Vector();
+            final Vector postIds = new Vector();
+            final Vector ownerIds = new Vector();
             final Vector photoUrls = new Vector();
             final Vector videoThumbLists = new Vector();
             final Vector videoTargetLists = new Vector();
@@ -1831,6 +1846,10 @@ public class VK4MENext extends MIDlet
             if (limit > 10) limit = 10;
             for (int i = 0; i < limit; i++) {
                 Hashtable post = VKJson.asObject(posts.elementAt(i));
+                postIds.addElement(VKJson.getString(post, "id"));
+                String groupOwner = VKJson.getString(post, "owner_id");
+                if (groupOwner.length() == 0) groupOwner = "-" + currentGroupId;
+                ownerIds.addElement(groupOwner);
                 StringBuffer body = new StringBuffer();
                 body.append("СООБЩЕСТВО  •  ПУБЛИКАЦИЯ").append("\n");
                 String date = VKJson.getString(post, "date");
@@ -1892,7 +1911,7 @@ public class VK4MENext extends MIDlet
                                 }
                                 new FeedBatchAppender(feed, bodies, photoUrls,
                                     audioLabelLists, audioUrlLists, loadedVideoThumbs,
-                                    videoTargetLists, false, groupAppendMode).run();
+                                    videoTargetLists, false, groupAppendMode, postIds, ownerIds).run();
                             }
                         });
                     } catch (Exception e) {
@@ -1922,16 +1941,19 @@ public class VK4MENext extends MIDlet
         private Vector videoTargets;
         private boolean newsFeed;
         private boolean appendMode;
+        private Vector postIds;
+        private Vector ownerIds;
         private int index = 0;
 
         FeedBatchAppender(Form form, Vector postBodies, Vector postPhotos,
                 Vector postAudioLabels, Vector postAudioUrls,
                 Vector postVideoThumbs, Vector postVideoTargets,
-                boolean isNews, boolean isAppend) {
+                boolean isNews, boolean isAppend, Vector ids, Vector owners) {
             target = form; bodies = postBodies; photos = postPhotos;
             audioLabels = postAudioLabels; audioUrls = postAudioUrls;
             videoThumbs = postVideoThumbs; videoTargets = postVideoTargets;
             newsFeed = isNews; appendMode = isAppend;
+            postIds = ids; ownerIds = owners;
         }
 
         public void run() {
@@ -1939,6 +1961,17 @@ public class VK4MENext extends MIDlet
             if (stop > bodies.size()) stop = bodies.size();
             while (index < stop) {
                 target.append(new VKCardItem((String)bodies.elementAt(index), !newsFeed));
+                if (index < postIds.size() && index < ownerIds.size()) {
+                    StringItem actions = new StringItem(null, "♥ Лайк   ·   Комментарии");
+                    actions.addCommand(postLikeCommand);
+                    actions.addCommand(postCommentsCommand);
+                    actions.setDefaultCommand(postLikeCommand);
+                    actions.setItemCommandListener(VK4MENext.this);
+                    feedActionItems.addElement(actions);
+                    feedActionPostIds.addElement(postIds.elementAt(index));
+                    feedActionOwnerIds.addElement(ownerIds.elementAt(index));
+                    target.append(actions);
+                }
                 appendFeedAudio(target, (Vector)audioLabels.elementAt(index),
                     (Vector)audioUrls.elementAt(index));
                 Vector photoUrlsForPost = (Vector)photos.elementAt(index);
@@ -3499,6 +3532,8 @@ public class VK4MENext extends MIDlet
                 final Vector audioUrlLists = new Vector();
                 final Vector audioRefLists = new Vector();
                 final Vector avatarUrls = new Vector();
+                final Vector postIds = new Vector();
+                final Vector ownerIds = new Vector();
                 try {
                     Hashtable root = VKJson.asObject(VKJson.parse(json));
                     Hashtable response = VKJson.getObject(root, "response");
@@ -3514,6 +3549,10 @@ public class VK4MENext extends MIDlet
                     for (int i = 0; i < postLimit; i++) {
                         Hashtable post = VKJson.asObject(posts.elementAt(i));
                         String author = feedAuthor(post, profiles, groups);
+                        postIds.addElement(VKJson.getString(post, "id"));
+                        String feedOwner = VKJson.getString(post, "owner_id");
+                        if (feedOwner.length() == 0) feedOwner = VKJson.getString(post, "source_id");
+                        ownerIds.addElement(feedOwner);
                         String date = VKJson.getString(post, "date");
                         String text = VKJson.getString(post, "text");
                         StringBuffer body = new StringBuffer();
@@ -3575,7 +3614,7 @@ public class VK4MENext extends MIDlet
                             newsForm.append(new StringItem(null, newsAppendMode ? "↓ Новые публикации загружены" : "Лента новостей"));
                             new FeedBatchAppender(newsForm, bodies, photoLists,
                                 audioLabelLists, audioUrlLists, finalVideoThumbs,
-                                videoTargetLists, true, newsAppendMode).run();
+                                videoTargetLists, true, newsAppendMode, postIds, ownerIds).run();
                             newsRequestInProgress = false;
                         }
                     });
