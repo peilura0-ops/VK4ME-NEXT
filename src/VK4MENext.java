@@ -163,6 +163,9 @@ public class VK4MENext extends MIDlet
     private String currentMethod = null;
     private String token = "";
     private static final String PREF_STORE = "VK4ME_PREFS";
+    private static final String FEED_CACHE_STORE = "VK4ME_FEED_CACHE";
+    private static final int FEED_CACHE_MAX_BYTES = 48000;
+    private boolean cacheEnabled = true;
     private int feedPostCount = 10;
     private int feedPhotoLimit = 2;
     private int themeMode = 0; // 0 VK blue, 1 light, 2 dark
@@ -718,7 +721,7 @@ public class VK4MENext extends MIDlet
 
             if (saveToken(token)) {
                 showMenu();
-                requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1");
+                openNewsFeedFromCache();
             } else {
                 showText("Ошибка сохранения токена.");
             }
@@ -729,7 +732,7 @@ public class VK4MENext extends MIDlet
             int index = menu.getSelectedIndex();
             if (index == 0) {
                 newsNextFrom = "";
-                requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1");
+                openNewsFeedFromCache();
             } else if (index == 1) {
                 request("messages.getConversations?count=30&extended=1");
             } else if (index == 2) {
@@ -3224,8 +3227,13 @@ public class VK4MENext extends MIDlet
         final ChoiceGroup surfaceChoice = new ChoiceGroup("Фон карточек", Choice.POPUP);
         surfaceChoice.append("Мягкий", null); surfaceChoice.append("Контрастный", null);
         surfaceChoice.setSelectedIndex(surfaceMode, true);
+        final ChoiceGroup cacheChoice = new ChoiceGroup("Постоянный кэш ленты (RMS)", Choice.MULTIPLE);
+        cacheChoice.append("Сохранять ленту в памяти телефона", null);
+        cacheChoice.setSelectedIndex(0, cacheEnabled);
         settings.append(accentChoice); settings.append(cardChoice);
         settings.append(controlChoice); settings.append(surfaceChoice);
+        settings.append(cacheChoice);
+        settings.append("Кэш хранится в RMS телефона. При повторном входе лента откроется из сохранённых данных; кнопка «Обновить» запросит свежую ленту.");
         settings.append("Прозрачность заменена мягким/контрастным фоном: MIDP CustomItem не поддерживает alpha.");
         final Command save = new Command("Сохранить", Command.OK, 1);
         final Command change = new Command("Сменить токен", Command.SCREEN, 2);
@@ -3247,6 +3255,7 @@ public class VK4MENext extends MIDlet
                     cardStyle = cardChoice.getSelectedIndex();
                     controlScale = controlChoice.getSelectedIndex();
                     surfaceMode = surfaceChoice.getSelectedIndex();
+                    cacheEnabled = cacheChoice.isSelected(0);
                     if (savePreferences()) {
                         showText("Настройки сохранены.\\nПубликаций: " + feedPostCount +
                             "\\nФото на публикацию: " + feedPhotoLimit +
@@ -3301,7 +3310,13 @@ public class VK4MENext extends MIDlet
                                         int seventh = value.indexOf(',', sixth + 1);
                                         if (seventh > sixth) {
                                             controlScale = parsePreference(value.substring(sixth + 1, seventh), 0, 2, 1);
-                                            surfaceMode = parsePreference(value.substring(seventh + 1), 0, 1, 0);
+                                            int eighth = value.indexOf(',', seventh + 1);
+                                            if (eighth > seventh) {
+                                                surfaceMode = parsePreference(value.substring(seventh + 1, eighth), 0, 1, 0);
+                                                cacheEnabled = "1".equals(value.substring(eighth + 1));
+                                            } else {
+                                                surfaceMode = parsePreference(value.substring(seventh + 1), 0, 1, 0);
+                                            }
                                         }
                                     }
                                 }
@@ -3331,7 +3346,8 @@ public class VK4MENext extends MIDlet
             store = RecordStore.openRecordStore(PREF_STORE, true);
             byte[] data = (feedPostCount + "," + feedPhotoLimit + "," + themeMode +
                 "," + textSizeMode + "," + imageQuality + "," + accentMode + "," +
-                cardStyle + "," + controlScale + "," + surfaceMode).getBytes("UTF-8");
+                cardStyle + "," + controlScale + "," + surfaceMode + "," +
+                (cacheEnabled ? "1" : "0")).getBytes("UTF-8");
             if (store.getNumRecords() > 0) store.setRecord(1, data, 0, data.length);
             else store.addRecord(data, 0, data.length);
             return true;
@@ -3701,6 +3717,60 @@ public class VK4MENext extends MIDlet
         return value.substring(0, max) + "...";
     }
 
+    private void openNewsFeedFromCache() {
+        if (newsRequestInProgress) return;
+        newsAppendMode = false;
+        String cached = cacheEnabled ? loadNewsFeedCache() : null;
+        if (cached != null && cached.length() > 0) {
+            currentMethod = "newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1";
+            try {
+                Hashtable root = VKJson.asObject(VKJson.parse(cached));
+                Hashtable response = VKJson.getObject(root, "response");
+                newsNextFrom = VKJson.getString(response, "next_from");
+            } catch (Exception ignored) { newsNextFrom = ""; }
+            showNewsFeedResult(cached);
+        } else {
+            newsNextFrom = "";
+            requestNews("newsfeed.get?filters=post&count=" + feedPostCount + "&extended=1");
+        }
+    }
+
+    private void saveNewsFeedCache(String json) {
+        RecordStore store = null;
+        try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            Hashtable response = VKJson.getObject(root, "response");
+            if (error.size() > 0 || response.size() == 0) return;
+            byte[] data = json.getBytes("UTF-8");
+            if (data.length == 0 || data.length > FEED_CACHE_MAX_BYTES) return;
+            store = RecordStore.openRecordStore(FEED_CACHE_STORE, true);
+            byte[] owner = String.valueOf(token.hashCode()).getBytes("UTF-8");
+            if (store.getNumRecords() >= 1) store.setRecord(1, data, 0, data.length);
+            else store.addRecord(data, 0, data.length);
+            if (store.getNumRecords() >= 2) store.setRecord(2, owner, 0, owner.length);
+            else store.addRecord(owner, 0, owner.length);
+        } catch (Exception ignored) {
+        } finally {
+            try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
+        }
+    }
+
+    private String loadNewsFeedCache() {
+        RecordStore store = null;
+        try {
+            store = RecordStore.openRecordStore(FEED_CACHE_STORE, false);
+            if (store.getNumRecords() < 2) return null;
+            String owner = new String(store.getRecord(2), "UTF-8");
+            if (!owner.equals(String.valueOf(token.hashCode()))) return null;
+            return new String(store.getRecord(1), "UTF-8");
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
+        }
+    }
+
     private void requestNews(final String method) {
         if (newsRequestInProgress) return;
         newsRequestInProgress = true;
@@ -3715,6 +3785,7 @@ public class VK4MENext extends MIDlet
                         encode(token) + "&v=" + VERSION;
                     byte[] responseData = downloadBytesWithRetry(url, "Лента VK");
                     final String result = new String(responseData, "UTF-8");
+                    if (!newsAppendMode && cacheEnabled) saveNewsFeedCache(result);
                     display.callSerially(new Runnable() {
                         public void run() {
                             try {
