@@ -3738,6 +3738,10 @@ public class VK4MENext extends MIDlet
     private void saveNewsFeedCache(String json) {
         RecordStore store = null;
         try {
+            Hashtable root = VKJson.asObject(VKJson.parse(json));
+            Hashtable error = VKJson.getObject(root, "error");
+            Hashtable response = VKJson.getObject(root, "response");
+            if (error.size() > 0 || response.size() == 0) return;
             byte[] data = json.getBytes("UTF-8");
             if (data.length == 0 || data.length > FEED_CACHE_MAX_BYTES) return;
             store = RecordStore.openRecordStore(FEED_CACHE_STORE, true);
