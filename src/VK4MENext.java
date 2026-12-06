@@ -1832,10 +1832,12 @@ public class VK4MENext extends MIDlet
             for (int i = 0; i < limit; i++) {
                 Hashtable post = VKJson.asObject(posts.elementAt(i));
                 StringBuffer body = new StringBuffer();
+                body.append("СООБЩЕСТВО  •  ПУБЛИКАЦИЯ").append("\n");
                 String date = VKJson.getString(post, "date");
                 if (date.length() > 0) body.append(date).append("\n");
+                body.append("--------------------------------").append("\n");
                 String text = VKJson.getString(post, "text");
-                body.append(text.length() == 0 ? "[Публикация с вложениями]" : text);
+                body.append(text.length() == 0 ? "Публикация с вложениями" : text);
                 Hashtable likes = VKJson.getObject(post, "likes");
                 Hashtable comments = VKJson.getObject(post, "comments");
                 Hashtable reposts = VKJson.getObject(post, "reposts");
@@ -1936,7 +1938,7 @@ public class VK4MENext extends MIDlet
             int stop = index + 2;
             if (stop > bodies.size()) stop = bodies.size();
             while (index < stop) {
-                target.append(new VKCardItem((String)bodies.elementAt(index)));
+                target.append(new VKCardItem((String)bodies.elementAt(index), !newsFeed));
                 appendFeedAudio(target, (Vector)audioLabels.elementAt(index),
                     (Vector)audioUrls.elementAt(index));
                 Vector photoUrlsForPost = (Vector)photos.elementAt(index);
@@ -2159,58 +2161,134 @@ public class VK4MENext extends MIDlet
     }
 
     private class VKCardItem extends CustomItem {
-        private Vector lines = new Vector();
-        VKCardItem(String value) {
+        private String heading = "";
+        private String metadata = "";
+        private String footer = "";
+        private Vector bodyLines = new Vector();
+        private boolean communityCard = false;
+        private Font bodyFont;
+        private Font headerFont;
+        private Font metaFont;
+        private int lineHeight;
+
+        VKCardItem(String value, boolean community) {
             super("Публикация");
+            communityCard = community;
             String text = value == null ? "" : value;
-            int max = textSizeMode == 2 ? 22 : (textSizeMode == 1 ? 26 : 29);
+            Vector raw = new Vector();
             int start = 0;
-            while (start < text.length()) {
+            while (start <= text.length()) {
                 int end = text.indexOf('\n', start);
                 if (end < 0) end = text.length();
-                String paragraph = text.substring(start,end);
-                if (paragraph.length() == 0) lines.addElement(" ");
-                while (paragraph.length() > max) {
-                    int cut = paragraph.lastIndexOf(' ', max);
-                    if (cut < 1) cut = max;
-                    lines.addElement(paragraph.substring(0,cut));
-                    paragraph = paragraph.substring(cut).trim();
-                }
-                if (paragraph.length() > 0) lines.addElement(paragraph);
+                raw.addElement(text.substring(start, end));
+                if (end == text.length()) break;
                 start = end + 1;
             }
-            if (lines.size() == 0) lines.addElement(" ");
+            if (raw.size() > 0) heading = ((String)raw.elementAt(0)).trim();
+            if (raw.size() > 1) metadata = ((String)raw.elementAt(1)).trim();
+            for (int i = 2; i < raw.size(); i++) {
+                String line = ((String)raw.elementAt(i)).trim();
+                if (line.startsWith("---")) continue;
+                if (line.startsWith("♥")) { footer = line; continue; }
+                bodyLines.addElement(line.length() == 0 ? " " : line);
+            }
+            bodyFont = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN,
+                textSizeMode == 2 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL);
+            headerFont = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_MEDIUM);
+            metaFont = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL);
+            lineHeight = bodyFont.getHeight() + (controlScale == 2 ? 5 : 3);
         }
+
         protected int getMinContentWidth() { return 180; }
-        protected int getMinContentHeight() { return 30; }
+        protected int getMinContentHeight() { return 68; }
         protected int getPrefContentWidth(int height) { return 220; }
-        protected int getPrefContentHeight(int width) { return 18 + lines.size() * ((textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13)) + (controlScale == 2 ? 5 : (controlScale == 0 ? 0 : 2))); }
+
+        private Vector wrapBody(int availableWidth) {
+            Vector wrapped = new Vector();
+            for (int i = 0; i < bodyLines.size(); i++) {
+                String paragraph = (String)bodyLines.elementAt(i);
+                if (" ".equals(paragraph)) { wrapped.addElement(" "); continue; }
+                while (bodyFont.stringWidth(paragraph) > availableWidth && paragraph.length() > 1) {
+                    int cut = paragraph.length();
+                    while (cut > 1 && bodyFont.stringWidth(paragraph.substring(0, cut)) > availableWidth) cut--;
+                    int space = paragraph.lastIndexOf(' ', cut);
+                    if (space > 1) cut = space;
+                    wrapped.addElement(paragraph.substring(0, cut).trim());
+                    paragraph = paragraph.substring(cut).trim();
+                }
+                if (paragraph.length() > 0) wrapped.addElement(paragraph);
+            }
+            return wrapped;
+        }
+
+        private String fit(String value, Font font, int width) {
+            if (value == null) return "";
+            String result = value;
+            while (result.length() > 2 && font.stringWidth(result) > width)
+                result = result.substring(0, result.length() - 2) + "…";
+            return result;
+        }
+
+        protected int getPrefContentHeight(int width) {
+            int inner = width - 24;
+            if (inner < 80) inner = 80;
+            Vector wrapped = wrapBody(inner);
+            int h = 12 + headerFont.getHeight() + metaFont.getHeight() + 10;
+            h += wrapped.size() * lineHeight;
+            if (footer.length() > 0) h += metaFont.getHeight() + 12;
+            return h + 12;
+        }
+
         protected void paint(Graphics g, int width, int height) {
-            if (themeMode == 2) {
-                g.setColor(35,42,54);
-            } else if (themeMode == 1) {
-                g.setColor(248,249,251);
-            } else {
-                g.setColor(255,255,255);
+            int dark = themeMode == 2 ? 1 : 0;
+            int left = controlScale == 0 ? 3 : 5;
+            if (dark == 1) g.setColor(35, 42, 54);
+            else g.setColor(themeMode == 1 ? 246 : 255, themeMode == 1 ? 248 : 255, themeMode == 1 ? 251 : 255);
+            if (cardStyle == 1) g.fillRect(0, 0, width, height);
+            else g.fillRoundRect(0, 0, width, height, 12, 12);
+
+            if (communityCard) g.setColor(0, 164, 145);
+            else setAccentColor(g);
+            g.fillRoundRect(0, 0, 4, height, 4, 4);
+
+            int y = 9;
+            g.setFont(headerFont);
+            if (dark == 1) g.setColor(238, 242, 248);
+            else g.setColor(25, 38, 55);
+            g.drawString(fit(heading, headerFont, width - 28), 12, y, Graphics.TOP | Graphics.LEFT);
+            y += headerFont.getHeight() + 2;
+
+            g.setFont(metaFont);
+            g.setColor(dark == 1 ? 157 : 120, dark == 1 ? 169 : 132, dark == 1 ? 184 : 148);
+            g.drawString(fit(metadata, metaFont, width - 28), 12, y, Graphics.TOP | Graphics.LEFT);
+            y += metaFont.getHeight() + 6;
+
+            g.setColor(dark == 1 ? 75 : 231, dark == 1 ? 88 : 236, dark == 1 ? 105 : 242);
+            g.drawLine(12, y, width - 12, y);
+            y += 6;
+
+            g.setFont(bodyFont);
+            g.setColor(dark == 1 ? 231 : 43, dark == 1 ? 236 : 52, dark == 1 ? 244 : 65);
+            Vector wrapped = wrapBody(width - 26);
+            for (int i = 0; i < wrapped.size(); i++) {
+                String line = (String)wrapped.elementAt(i);
+                if (!" ".equals(line))
+                    g.drawString(line, 12, y, Graphics.TOP | Graphics.LEFT);
+                y += lineHeight;
             }
-            if (cardStyle == 1) g.fillRect(0,0,width,height);
-            else g.fillRoundRect(0,0,width,height,cardStyle == 0 ? 10 : 2,cardStyle == 0 ? 10 : 2);
-            setAccentColor(g);
-            if (cardStyle != 1) g.fillRect(0,0,controlScale == 2 ? 5 : 3,height);
-            g.setColor(themeMode == 2 ? 235 : 44, themeMode == 2 ? 239 : 57, themeMode == 2 ? 245 : 72);
-            int fontStyle = textSizeMode == 2 ? Font.SIZE_LARGE : (textSizeMode == 1 ? Font.SIZE_MEDIUM : Font.SIZE_SMALL);
-            g.setFont(Font.getFont(Font.FACE_SYSTEM,Font.STYLE_PLAIN,fontStyle));
-            int lineHeight = textSizeMode == 2 ? 19 : (textSizeMode == 1 ? 16 : 13);
-            int leftPadding = controlScale == 0 ? 6 : (controlScale == 2 ? 13 : 9);
-            int extraGap = controlScale == 2 ? 5 : (controlScale == 0 ? 0 : 2);
-            for (int i=0;i<lines.size();i++) g.drawString((String)lines.elementAt(i),leftPadding,7+i*(lineHeight+extraGap),Graphics.TOP|Graphics.LEFT);
-            if (cardStyle == 2 || surfaceMode == 1) {
-                g.setColor(themeMode == 2 ? 85 : 205,themeMode == 2 ? 95 : 215,themeMode == 2 ? 110 : 225);
-                if (cardStyle == 1) g.drawRect(0,0,width-1,height-1);
-                else g.drawRoundRect(0,0,width-1,height-1,cardStyle == 0 ? 8 : 2,cardStyle == 0 ? 8 : 2);
-            } else if (cardStyle == 0) {
-                g.setColor(225,231,238); g.drawRoundRect(0,0,width-1,height-1,8,8);
+
+            if (footer.length() > 0) {
+                y += 3;
+                g.setColor(dark == 1 ? 55 : 243, dark == 1 ? 66 : 247, dark == 1 ? 82 : 251);
+                g.fillRoundRect(8, y, width - 16, metaFont.getHeight() + 8, 7, 7);
+                g.setFont(metaFont);
+                g.setColor(dark == 1 ? 180 : 94, dark == 1 ? 192 : 111, dark == 1 ? 205 : 130);
+                g.drawString(fit(footer, metaFont, width - 30), 14, y + 4, Graphics.TOP | Graphics.LEFT);
             }
+
+            g.setColor(dark == 1 ? 78 : 226, dark == 1 ? 91 : 232, dark == 1 ? 108 : 239);
+            if (cardStyle == 2 || surfaceMode == 1 || cardStyle == 0)
+                g.drawRoundRect(0, 0, width - 1, height - 1, 11, 11);
         }
     }
 
