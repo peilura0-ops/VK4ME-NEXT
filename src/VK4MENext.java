@@ -3752,24 +3752,46 @@ public class VK4MENext extends MIDlet
             if (data.length == 0) return;
             int chunks = (data.length + FEED_CACHE_CHUNK_BYTES - 1) / FEED_CACHE_CHUNK_BYTES;
             store = RecordStore.openRecordStore(FEED_CACHE_STORE, true);
-            int neededRecords = chunks + 1;
+            int[] recordIds = new int[chunks];
+            RecordEnumeration existing = store.enumerateRecords(null, null, false);
+            int highestId = 0;
+            while (existing.hasNextElement()) {
+                int id = existing.nextRecordId();
+                if (id > highestId) highestId = id;
+            }
+            existing.destroy();
             for (int n = 0; n < chunks; n++) {
                 int offset = n * FEED_CACHE_CHUNK_BYTES;
                 int count = data.length - offset;
                 if (count > FEED_CACHE_CHUNK_BYTES) count = FEED_CACHE_CHUNK_BYTES;
-                if (store.getNumRecords() >= n + 2) {
-                    store.setRecord(n + 2, data, offset, count);
+                int id = n + 2;
+                if (id <= highestId) {
+                    try {
+                        store.setRecord(id, data, offset, count);
+                    } catch (Exception missingRecord) {
+                        id = store.addRecord(data, offset, count);
+                    }
                 } else {
-                    store.addRecord(data, offset, count);
+                    id = store.addRecord(data, offset, count);
                 }
+                recordIds[n] = id;
             }
             byte[] meta = (String.valueOf(token.hashCode()) + "," + chunks)
                 .getBytes("UTF-8");
-            if (store.getNumRecords() > 0) store.setRecord(1, meta, 0, meta.length);
-            else store.addRecord(meta, 0, meta.length);
-            for (int id = store.getNumRecords() + 1; id > neededRecords; id--) {
-                try { store.deleteRecord(id); } catch (Exception ignored) { }
+            try { store.setRecord(1, meta, 0, meta.length); }
+            catch (Exception missingMeta) { store.addRecord(meta, 0, meta.length); }
+            RecordEnumeration all = store.enumerateRecords(null, null, false);
+            while (all.hasNextElement()) {
+                int id = all.nextRecordId();
+                boolean keep = id == 1;
+                for (int n = 0; n < recordIds.length && !keep; n++) {
+                    if (recordIds[n] == id) keep = true;
+                }
+                if (!keep) {
+                    try { store.deleteRecord(id); } catch (Exception ignored) { }
+                }
             }
+            all.destroy();
         } catch (Exception ignored) {
         } finally {
             try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
