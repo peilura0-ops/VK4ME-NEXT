@@ -164,7 +164,7 @@ public class VK4MENext extends MIDlet
     private String token = "";
     private static final String PREF_STORE = "VK4ME_PREFS";
     private static final String FEED_CACHE_STORE = "VK4ME_FEED_CACHE";
-    private static final int FEED_CACHE_MAX_BYTES = 48000;
+    private static final int FEED_CACHE_CHUNK_BYTES = 16000;
     private boolean cacheEnabled = true;
     private int feedPostCount = 10;
     private int feedPhotoLimit = 2;
@@ -3233,12 +3233,15 @@ public class VK4MENext extends MIDlet
         settings.append(accentChoice); settings.append(cardChoice);
         settings.append(controlChoice); settings.append(surfaceChoice);
         settings.append(cacheChoice);
-        settings.append("Кэш хранится в RMS телефона. При повторном входе лента откроется из сохранённых данных; кнопка «Обновить» запросит свежую ленту.");
+        settings.append("Кэш хранится в RMS телефона без фиксированного лимита приложения; данные разбиваются на части. Фактический предел зависит от свободной памяти телефона.");
+        settings.append("Очистка кэша удаляет сохранённые данные ленты.");
         settings.append("Прозрачность заменена мягким/контрастным фоном: MIDP CustomItem не поддерживает alpha.");
         final Command save = new Command("Сохранить", Command.OK, 1);
-        final Command change = new Command("Сменить токен", Command.SCREEN, 2);
-        final Command back = new Command("Назад", Command.BACK, 3);
+        final Command clearCache = new Command("Очистить кэш", Command.SCREEN, 2);
+        final Command change = new Command("Сменить токен", Command.SCREEN, 3);
+        final Command back = new Command("Назад", Command.BACK, 4);
         settings.addCommand(save);
+        settings.addCommand(clearCache);
         settings.addCommand(change);
         settings.addCommand(back);
         settings.setCommandListener(new CommandListener() {
@@ -3268,6 +3271,9 @@ public class VK4MENext extends MIDlet
                     } else {
                         showText("Не удалось сохранить настройки.");
                     }
+                } else if (c == clearCache) {
+                    boolean cleared = clearNewsFeedCache();
+                    showText(cleared ? "Кэш ленты очищен." : "Не удалось очистить кэш ленты.");
                 } else if (c == change) {
                     token = "";
                     deleteToken();
@@ -3743,13 +3749,49 @@ public class VK4MENext extends MIDlet
             Hashtable response = VKJson.getObject(root, "response");
             if (error.size() > 0 || response.size() == 0) return;
             byte[] data = json.getBytes("UTF-8");
-            if (data.length == 0 || data.length > FEED_CACHE_MAX_BYTES) return;
+            if (data.length == 0) return;
+            int chunks = (data.length + FEED_CACHE_CHUNK_BYTES - 1) / FEED_CACHE_CHUNK_BYTES;
             store = RecordStore.openRecordStore(FEED_CACHE_STORE, true);
-            byte[] owner = String.valueOf(token.hashCode()).getBytes("UTF-8");
-            if (store.getNumRecords() >= 1) store.setRecord(1, data, 0, data.length);
-            else store.addRecord(data, 0, data.length);
-            if (store.getNumRecords() >= 2) store.setRecord(2, owner, 0, owner.length);
-            else store.addRecord(owner, 0, owner.length);
+            int[] recordIds = new int[chunks];
+            RecordEnumeration existing = store.enumerateRecords(null, null, false);
+            int highestId = 0;
+            while (existing.hasNextElement()) {
+                int id = existing.nextRecordId();
+                if (id > highestId) highestId = id;
+            }
+            existing.destroy();
+            for (int n = 0; n < chunks; n++) {
+                int offset = n * FEED_CACHE_CHUNK_BYTES;
+                int count = data.length - offset;
+                if (count > FEED_CACHE_CHUNK_BYTES) count = FEED_CACHE_CHUNK_BYTES;
+                int id = n + 2;
+                if (id <= highestId) {
+                    try {
+                        store.setRecord(id, data, offset, count);
+                    } catch (Exception missingRecord) {
+                        id = store.addRecord(data, offset, count);
+                    }
+                } else {
+                    id = store.addRecord(data, offset, count);
+                }
+                recordIds[n] = id;
+            }
+            byte[] meta = (String.valueOf(token.hashCode()) + "," + chunks)
+                .getBytes("UTF-8");
+            try { store.setRecord(1, meta, 0, meta.length); }
+            catch (Exception missingMeta) { store.addRecord(meta, 0, meta.length); }
+            RecordEnumeration all = store.enumerateRecords(null, null, false);
+            while (all.hasNextElement()) {
+                int id = all.nextRecordId();
+                boolean keep = id == 1;
+                for (int n = 0; n < recordIds.length && !keep; n++) {
+                    if (recordIds[n] == id) keep = true;
+                }
+                if (!keep) {
+                    try { store.deleteRecord(id); } catch (Exception ignored) { }
+                }
+            }
+            all.destroy();
         } catch (Exception ignored) {
         } finally {
             try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
@@ -3761,13 +3803,31 @@ public class VK4MENext extends MIDlet
         try {
             store = RecordStore.openRecordStore(FEED_CACHE_STORE, false);
             if (store.getNumRecords() < 2) return null;
-            String owner = new String(store.getRecord(2), "UTF-8");
-            if (!owner.equals(String.valueOf(token.hashCode()))) return null;
-            return new String(store.getRecord(1), "UTF-8");
+            String meta = new String(store.getRecord(1), "UTF-8");
+            int comma = meta.indexOf(',');
+            if (comma < 1) return null;
+            if (!meta.substring(0, comma).equals(String.valueOf(token.hashCode()))) return null;
+            int chunks = Integer.parseInt(meta.substring(comma + 1));
+            if (chunks < 1 || store.getNumRecords() < chunks + 1) return null;
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            for (int n = 0; n < chunks; n++) {
+                byte[] part = store.getRecord(n + 2);
+                output.write(part, 0, part.length);
+            }
+            return new String(output.toByteArray(), "UTF-8");
         } catch (Exception ignored) {
             return null;
         } finally {
             try { if (store != null) store.closeRecordStore(); } catch (Exception ignored) { }
+        }
+    }
+
+    private boolean clearNewsFeedCache() {
+        try {
+            try { RecordStore.deleteRecordStore(FEED_CACHE_STORE); } catch (Exception ignored) { }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
