@@ -46,6 +46,9 @@ public class VK4MENext extends MIDlet
     private Vector wallPostItems = new Vector();
     private Vector wallPostIds = new Vector();
     private Vector wallPostOwnerIds = new Vector();
+    private Vector feedActionItems = new Vector();
+    private Vector feedActionPostIds = new Vector();
+    private Vector feedActionOwnerIds = new Vector();
     private String currentCommentsPostId = "";
     private String currentCommentsOwnerId = "";
 
@@ -69,6 +72,9 @@ public class VK4MENext extends MIDlet
     private TextField wallPostField;
     private List photoList;
     private List userList;
+    private Form userCardsForm;
+    private Vector profileCardItems = new Vector();
+    private Vector profileCardIds = new Vector();
     private List friendList;
     private Vector friendIds = new Vector();
     private Vector userIds = new Vector();
@@ -497,6 +503,24 @@ public class VK4MENext extends MIDlet
     }
 
     public void commandAction(Command command, Item item) {
+        if (command == openUserCommand && item instanceof CustomItem) {
+            int profileIndex = profileCardItems.indexOf(item);
+            if (profileIndex >= 0 && profileIndex < profileCardIds.size()) {
+                ownProfileView = false;
+                request("users.get?user_ids=" + encode((String)profileCardIds.elementAt(profileIndex)) + "&fields=photo_max_orig,photo_400_orig,photo_max,photo_200_orig,photo_200,photo_100,city,status,bdate,online,online_mobile,last_seen,domain,home_town,site,about,activities,interests,books,movies,music,relation,followers_count,counters,can_write_private_message,is_closed,verified");
+                return;
+            }
+        }
+        if ((command == postLikeCommand || command == postCommentsCommand) && item instanceof StringItem) {
+            int feedIndex = feedActionItems.indexOf(item);
+            if (feedIndex >= 0 && feedIndex < feedActionPostIds.size() && feedIndex < feedActionOwnerIds.size()) {
+                String owner = (String)feedActionOwnerIds.elementAt(feedIndex);
+                String post = (String)feedActionPostIds.elementAt(feedIndex);
+                if (command == postLikeCommand) request("likes.add?type=post&owner_id=" + encode(owner) + "&item_id=" + encode(post));
+                else { currentCommentsOwnerId = owner; currentCommentsPostId = post; request("wall.getComments?owner_id=" + encode(owner) + "&post_id=" + encode(post) + "&count=30&extended=1&thread_items_count=10"); }
+                return;
+            }
+        }
         if (command == postLikeCommand && item instanceof StringItem) {
             int index = wallPostItems.indexOf(item);
             if (index >= 0 && index < wallPostIds.size() && index < wallPostOwnerIds.size()) {
@@ -1821,6 +1845,8 @@ public class VK4MENext extends MIDlet
             Hashtable response = VKJson.getObject(root, "response");
             Vector posts = VKJson.getArray(response, "items");
             final Vector bodies = new Vector();
+            final Vector postIds = new Vector();
+            final Vector ownerIds = new Vector();
             final Vector photoUrls = new Vector();
             final Vector videoThumbLists = new Vector();
             final Vector videoTargetLists = new Vector();
@@ -1831,6 +1857,10 @@ public class VK4MENext extends MIDlet
             if (limit > 10) limit = 10;
             for (int i = 0; i < limit; i++) {
                 Hashtable post = VKJson.asObject(posts.elementAt(i));
+                postIds.addElement(VKJson.getString(post, "id"));
+                String groupOwner = VKJson.getString(post, "owner_id");
+                if (groupOwner.length() == 0) groupOwner = "-" + currentGroupId;
+                ownerIds.addElement(groupOwner);
                 StringBuffer body = new StringBuffer();
                 body.append("СООБЩЕСТВО  •  ПУБЛИКАЦИЯ").append("\n");
                 String date = VKJson.getString(post, "date");
@@ -1892,7 +1922,7 @@ public class VK4MENext extends MIDlet
                                 }
                                 new FeedBatchAppender(feed, bodies, photoUrls,
                                     audioLabelLists, audioUrlLists, loadedVideoThumbs,
-                                    videoTargetLists, false, groupAppendMode).run();
+                                    videoTargetLists, false, groupAppendMode, postIds, ownerIds).run();
                             }
                         });
                     } catch (Exception e) {
@@ -1922,16 +1952,19 @@ public class VK4MENext extends MIDlet
         private Vector videoTargets;
         private boolean newsFeed;
         private boolean appendMode;
+        private Vector postIds;
+        private Vector ownerIds;
         private int index = 0;
 
         FeedBatchAppender(Form form, Vector postBodies, Vector postPhotos,
                 Vector postAudioLabels, Vector postAudioUrls,
                 Vector postVideoThumbs, Vector postVideoTargets,
-                boolean isNews, boolean isAppend) {
+                boolean isNews, boolean isAppend, Vector ids, Vector owners) {
             target = form; bodies = postBodies; photos = postPhotos;
             audioLabels = postAudioLabels; audioUrls = postAudioUrls;
             videoThumbs = postVideoThumbs; videoTargets = postVideoTargets;
             newsFeed = isNews; appendMode = isAppend;
+            postIds = ids; ownerIds = owners;
         }
 
         public void run() {
@@ -1939,6 +1972,17 @@ public class VK4MENext extends MIDlet
             if (stop > bodies.size()) stop = bodies.size();
             while (index < stop) {
                 target.append(new VKCardItem((String)bodies.elementAt(index), !newsFeed));
+                if (index < postIds.size() && index < ownerIds.size()) {
+                    StringItem actions = new StringItem(null, "♥ Лайк   ·   Комментарии");
+                    actions.addCommand(postLikeCommand);
+                    actions.addCommand(postCommentsCommand);
+                    actions.setDefaultCommand(postLikeCommand);
+                    actions.setItemCommandListener(VK4MENext.this);
+                    feedActionItems.addElement(actions);
+                    feedActionPostIds.addElement(postIds.elementAt(index));
+                    feedActionOwnerIds.addElement(ownerIds.elementAt(index));
+                    target.append(actions);
+                }
                 appendFeedAudio(target, (Vector)audioLabels.elementAt(index),
                     (Vector)audioUrls.elementAt(index));
                 Vector photoUrlsForPost = (Vector)photos.elementAt(index);
@@ -2062,6 +2106,43 @@ public class VK4MENext extends MIDlet
         one.addElement(image);
         photoViewerCanvas = new PhotoViewerCanvas(one, 0);
         display.setCurrent(photoViewerCanvas);
+    }
+
+    private class ProfileResultCardItem extends CustomItem {
+        private String title;
+        private String idText;
+        private String detail;
+        private String presence;
+        ProfileResultCardItem(String name, String id, String info, String state) {
+            super("Профиль пользователя");
+            title = name == null ? "Пользователь VK" : name;
+            idText = id == null ? "" : id;
+            detail = info == null ? "" : info;
+            presence = state == null ? "" : state;
+        }
+        protected int getMinContentWidth() { return 180; }
+        protected int getMinContentHeight() { return 62; }
+        protected int getPrefContentWidth(int height) { return 220; }
+        protected int getPrefContentHeight(int width) { return 62; }
+        protected void paint(Graphics g, int width, int height) {
+            g.setColor(themeMode == 2 ? 38 : 255, themeMode == 2 ? 48 : 255, themeMode == 2 ? 62 : 255);
+            g.fillRoundRect(0, 0, width, height, 9, 9);
+            g.setColor(0, 119, 255);
+            g.fillRoundRect(7, 8, 38, 38, 19, 19);
+            g.setColor(255,255,255);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_MEDIUM));
+            String initials = title.length() > 0 ? title.substring(0,1).toUpperCase() : "VK";
+            g.drawString(initials, 26, 17, Graphics.TOP | Graphics.HCENTER);
+            g.setColor(themeMode == 2 ? 245 : 35, themeMode == 2 ? 245 : 50, themeMode == 2 ? 245 : 65);
+            g.drawString(fitCardText(title, 22), 53, 7, Graphics.TOP | Graphics.LEFT);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+            g.drawString(idText, 53, 27, Graphics.TOP | Graphics.LEFT);
+            g.drawString(fitCardText(detail.length() > 0 ? detail : presence, 24), 53, 42, Graphics.TOP | Graphics.LEFT);
+        }
+        private String fitCardText(String value, int max) {
+            if (value == null) return "";
+            return value.length() > max ? value.substring(0, max - 1) + "…" : value;
+        }
     }
 
     private class ProfileBannerItem extends CustomItem {
@@ -2773,23 +2854,29 @@ public class VK4MENext extends MIDlet
             if (error.size() > 0) { showText(VKFormatter.format("users.search", json)); return; }
             Hashtable response = VKJson.getObject(root, "response");
             Vector items = VKJson.getArray(response, "items");
-            userIds.removeAllElements();
-            userList = new List("Результаты поиска", Choice.IMPLICIT);
+            profileCardItems.removeAllElements();
+            profileCardIds.removeAllElements();
+            userCardsForm = new Form("Пользователи VK");
+            appendVKHeader(userCardsForm, "Результаты поиска");
             for (int i = 0; i < items.size(); i++) {
                 Hashtable user = VKJson.asObject(items.elementAt(i));
                 String id = VKJson.getString(user, "id");
                 if (id.length() == 0) continue;
-                String name = VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name");
+                String name = (VKJson.getString(user, "first_name") + " " + VKJson.getString(user, "last_name")).trim();
                 String city = VKJson.getString(VKJson.getObject(user, "city"), "title");
-                if (city.length() > 0) name += " (" + city + ")";
-                userIds.addElement(id);
-                userList.append(name + " [id" + id + "]", null);
+                String online = "1".equals(VKJson.getString(user, "online")) ? "● В сети" : "○ Не в сети";
+                ProfileResultCardItem card = new ProfileResultCardItem(name, "id" + id,
+                    city.length() > 0 ? city : online, online);
+                card.setDefaultCommand(openUserCommand);
+                card.setItemCommandListener(VK4MENext.this);
+                profileCardItems.addElement(card);
+                profileCardIds.addElement(id);
+                userCardsForm.append(card);
             }
-            if (userIds.size() == 0) { showText("Ничего не найдено."); return; }
-            userList.setSelectCommand(openUserCommand);
-            userList.addCommand(new Command("Назад", Command.BACK, 2));
-            userList.setCommandListener(this);
-            display.setCurrent(userList);
+            if (profileCardIds.size() == 0) { showText("Ничего не найдено."); return; }
+            userCardsForm.addCommand(new Command("Назад", Command.BACK, 2));
+            userCardsForm.setCommandListener(this);
+            display.setCurrent(userCardsForm);
         } catch (Exception e) { showText("Ошибка поиска: " + e.toString()); }
     }
     private void showGroupSearchForm() {
@@ -3499,6 +3586,8 @@ public class VK4MENext extends MIDlet
                 final Vector audioUrlLists = new Vector();
                 final Vector audioRefLists = new Vector();
                 final Vector avatarUrls = new Vector();
+                final Vector postIds = new Vector();
+                final Vector ownerIds = new Vector();
                 try {
                     Hashtable root = VKJson.asObject(VKJson.parse(json));
                     Hashtable response = VKJson.getObject(root, "response");
@@ -3514,6 +3603,10 @@ public class VK4MENext extends MIDlet
                     for (int i = 0; i < postLimit; i++) {
                         Hashtable post = VKJson.asObject(posts.elementAt(i));
                         String author = feedAuthor(post, profiles, groups);
+                        postIds.addElement(VKJson.getString(post, "id"));
+                        String feedOwner = VKJson.getString(post, "owner_id");
+                        if (feedOwner.length() == 0) feedOwner = VKJson.getString(post, "source_id");
+                        ownerIds.addElement(feedOwner);
                         String date = VKJson.getString(post, "date");
                         String text = VKJson.getString(post, "text");
                         StringBuffer body = new StringBuffer();
@@ -3575,7 +3668,7 @@ public class VK4MENext extends MIDlet
                             newsForm.append(new StringItem(null, newsAppendMode ? "↓ Новые публикации загружены" : "Лента новостей"));
                             new FeedBatchAppender(newsForm, bodies, photoLists,
                                 audioLabelLists, audioUrlLists, finalVideoThumbs,
-                                videoTargetLists, true, newsAppendMode).run();
+                                videoTargetLists, true, newsAppendMode, postIds, ownerIds).run();
                             newsRequestInProgress = false;
                         }
                     });
